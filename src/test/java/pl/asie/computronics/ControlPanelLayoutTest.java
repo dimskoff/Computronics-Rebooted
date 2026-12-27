@@ -16,6 +16,29 @@ import pl.asie.computronics.panel.PanelUpdateLimit;
 public class ControlPanelLayoutTest {
 
     @Test
+    public void snapshotsAreStableAcrossStructuralChanges() {
+        PanelLayout layout = new PanelLayout();
+        var empty = layout.snapshot();
+        var button = layout.place(PanelComponentType.BUTTON, 0, 0, 1, 1);
+        var placed = layout.snapshot();
+        Assertions.assertSame(placed, layout.snapshot());
+        Assertions.assertTrue(empty.isEmpty());
+        Assertions.assertThrows(UnsupportedOperationException.class, placed::clear);
+        var saved = layout.save();
+        layout.remove(button);
+        Assertions.assertTrue(layout.snapshot().isEmpty());
+        Assertions.assertSame(button, placed.getFirst());
+        layout.load(saved);
+        Assertions.assertEquals(1, layout.snapshot().size());
+        layout.clear();
+        Assertions.assertTrue(layout.snapshot().isEmpty());
+        layout.load(saved);
+        Assertions.assertEquals(1, layout.snapshot().size());
+        layout.loadLegacy(new ListTag());
+        Assertions.assertTrue(layout.snapshot().isEmpty());
+    }
+
+    @Test
     public void placementOverlapAndClamp() {
         PanelLayout l = new PanelLayout();
         PanelComponent a = l.place(PanelComponentType.BUTTON, 0, 0, 2, 2);

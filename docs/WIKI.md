@@ -1,6 +1,6 @@
 # Computronics: Rebooted for Minecraft 1.21.1
 
-## Reference for 2.0.0
+## Reference for 2.0.1
 
 * [English in-game manual](../src/main/resources/assets/computronics/doc/en_us/computronics/index.md)
 * [Руководство на русском](../src/main/resources/assets/computronics/doc/ru_ru/computronics/index.md)

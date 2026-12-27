@@ -1,3 +1,8 @@
+==== 2.0.1 ====
+
+  * Reuse panel component lists between layout edits.
+  * Spread automatic entity scans over the configured interval and reuse detection buffers.
+
 ==== 2.0.0 ====
 
   * Recover staged tape writes and save idle media in the background. Retain synchronous save barriers.

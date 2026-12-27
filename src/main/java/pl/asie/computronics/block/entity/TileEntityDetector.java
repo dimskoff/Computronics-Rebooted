@@ -26,7 +26,8 @@ public class TileEntityDetector extends TileEntityComputronics {
     public static final int MAX_RANGE = 64;
     private volatile int scanRange = 16;
     private volatile boolean signalEnabled = false;
-    private final Set<UUID> knownEntities = new HashSet<>();
+    private Set<UUID> knownEntities = new HashSet<>();
+    private Set<UUID> current = new HashSet<>();
 
     public TileEntityDetector(BlockPos pos, BlockState state) {
         super(ModBlockEntities.ENTITY_DETECTOR.get(), pos, state);
@@ -74,12 +75,12 @@ public class TileEntityDetector extends TileEntityComputronics {
     public void tickServer(Level level, BlockPos pos, BlockState state) {
         super.tickServer(level, pos, state);
 
-        if (!signalEnabled || node == null || level.getGameTime() % Math.max(1, ComputronicsServerConfig.SERVER.entityDetectorScanCooldownTicks.get()) != 0) {
-            return;
-        }
+        if (!signalEnabled || node == null) return;
+        int interval = Math.max(1, ComputronicsServerConfig.SERVER.entityDetectorScanCooldownTicks.get());
+        if (level.getGameTime() % interval != Math.floorMod(pos.hashCode(), interval)) return;
 
         List<Entity> list = level.getEntities((Entity) null, getScanBox(Math.min(scanRange, maxRange())));
-        Set<UUID> current = new HashSet<>();
+        current.clear();
         double cx = pos.getX() + 0.5;
         double cy = pos.getY() + 0.5;
         double cz = pos.getZ() + 0.5;
@@ -98,8 +99,9 @@ public class TileEntityDetector extends TileEntityComputronics {
                 );
             }
         }
-        knownEntities.clear();
-        knownEntities.addAll(current);
+        Set<UUID> previous = knownEntities;
+        knownEntities = current;
+        current = previous;
     }
 
     @Callback(direct = true, doc = "function():string -- Gets the direction this detector is scanning.")
@@ -129,6 +131,7 @@ public class TileEntityDetector extends TileEntityComputronics {
         this.signalEnabled = args.checkBoolean(0);
         if (!signalEnabled) {
             knownEntities.clear();
+            current.clear();
         }
         setChanged();
         return new Object[]{signalEnabled};

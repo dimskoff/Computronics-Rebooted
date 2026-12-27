@@ -5,7 +5,6 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -19,8 +18,12 @@ public final class PanelLayout {
 
     private final List<PanelComponent> components = new ArrayList<>();
 
+    // Only membership is frozen. Component state remains live, including after resize.
+    private List<PanelComponent> cached;
+
     public synchronized List<PanelComponent> snapshot() {
-        return Collections.unmodifiableList(new ArrayList<>(components));
+        if (cached == null) cached = List.copyOf(components);
+        return cached;
     }
 
     public synchronized boolean isEmpty() {
@@ -63,11 +66,14 @@ public final class PanelLayout {
         if (!fits(x, y, w, h, null)) return null;
         PanelComponent c = new PanelComponent(type, x, y, w, h);
         components.add(c);
+        cached = null;
         return c;
     }
 
     public synchronized boolean remove(PanelComponent c) {
-        return components.remove(c);
+        if (!components.remove(c)) return false;
+        cached = null;
+        return true;
     }
 
     public synchronized boolean resize(PanelComponent c, int w, int h) {
@@ -82,6 +88,7 @@ public final class PanelLayout {
     public synchronized List<PanelComponent> clear() {
         List<PanelComponent> removed = new ArrayList<>(components);
         components.clear();
+        cached = null;
         return removed;
     }
 
@@ -95,6 +102,7 @@ public final class PanelLayout {
 
     public synchronized void load(ListTag list) {
         components.clear();
+        cached = null;
         for (int i = 0; i < list.size(); i++) {
             PanelComponent c = PanelComponent.load(list.getCompound(i));
             if (c != null && fits(c.x, c.y, c.width, c.height, null)) components.add(c);
@@ -104,6 +112,7 @@ public final class PanelLayout {
     /** Reads the 2.0.0-beta.1 "elements" format (slot based) so old worlds keep their panels. */
     public synchronized void loadLegacy(ListTag list) {
         components.clear();
+        cached = null;
         for (int i = 0; i < list.size(); i++) {
             CompoundTag t = list.getCompound(i);
             PanelComponentType type = PanelComponentType.byName(t.getString("type"));
