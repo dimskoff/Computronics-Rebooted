@@ -30,9 +30,44 @@ public abstract class TileEntityComputronics extends BlockEntityEnvironment impl
         machineEnabled = level.isClientSide || ComputronicsServerConfig.machineEnabled(getBlockState().getBlock());
     }
 
+    // A dense OC network can take seconds to assemble in a single tick. All machines
+    // have a server ticker, so retry there without retaining pending block entities.
+    private static final java.util.Map<Level, JoinBudget> JOIN_BUDGETS =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    static final class JoinBudget {
+        private static final long LIMIT_NS = 12_000_000L;
+        private int tick;
+        private long elapsed;
+
+        boolean available(int now) {
+            if (tick != now) {
+                tick = now;
+                elapsed = 0;
+            }
+            return elapsed < LIMIT_NS;
+        }
+
+        void charge(long nanos) {
+            elapsed += nanos;
+        }
+    }
+
+    private void joinNetwork(Level world) {
+        if (world.isClientSide || world.getServer() == null) return;
+        JoinBudget budget = JOIN_BUDGETS.computeIfAbsent(world, ignored -> new JoinBudget());
+        if (!budget.available(world.getServer().getTickCount())) return;
+        long start = System.nanoTime();
+        try {
+            li.cil.oc.api.Network.joinOrCreateNetwork(this);
+        } finally {
+            budget.charge(System.nanoTime() - start);
+        }
+    }
+
     @Override
     public void onLoad() {
-        if (machineEnabled) super.onLoad();
+        if (machineEnabled && level != null && node != null) joinNetwork(level);
     }
 
     @Override
@@ -51,8 +86,8 @@ public abstract class TileEntityComputronics extends BlockEntityEnvironment impl
     }
 
     public void tickServer(Level level, BlockPos pos, BlockState state) {
-        if (node != null && node.network() == null) {
-            li.cil.oc.api.Network.joinOrCreateNetwork(this);
+        if (machineEnabled && node != null && node.network() == null) {
+            joinNetwork(level);
         }
     }
 

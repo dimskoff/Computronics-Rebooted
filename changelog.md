@@ -1,3 +1,8 @@
+==== 2.0.2 ====
+
+  * Spread expensive OC network joins across server ticks during bulk block loads.
+    Components can take several ticks to appear when many devices load together.
+
 ==== 2.0.1 ====
 
   * Reuse panel component lists between layout edits.

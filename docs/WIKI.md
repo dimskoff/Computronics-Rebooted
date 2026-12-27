@@ -1,6 +1,11 @@
 # Computronics: Rebooted for Minecraft 1.21.1
 
-## Reference for 2.0.1
+## Reference for 2.0.2
+
+When many machines load together, OpenComputers components can appear over several
+ticks. Each dimension allows about 12 ms of Computronics network joins per server
+tick. A single join can take longer. Wait for the expected components before
+starting automation. Events emitted before connection are not replayed.
 
 * [English in-game manual](../src/main/resources/assets/computronics/doc/en_us/computronics/index.md)
 * [Руководство на русском](../src/main/resources/assets/computronics/doc/ru_ru/computronics/index.md)

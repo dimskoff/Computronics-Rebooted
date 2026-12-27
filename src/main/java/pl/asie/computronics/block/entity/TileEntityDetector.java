@@ -75,7 +75,7 @@ public class TileEntityDetector extends TileEntityComputronics {
     public void tickServer(Level level, BlockPos pos, BlockState state) {
         super.tickServer(level, pos, state);
 
-        if (!signalEnabled || node == null) return;
+        if (!signalEnabled || node == null || node.network() == null) return;
         int interval = Math.max(1, ComputronicsServerConfig.SERVER.entityDetectorScanCooldownTicks.get());
         if (level.getGameTime() % interval != Math.floorMod(pos.hashCode(), interval)) return;
 
