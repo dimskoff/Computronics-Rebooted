@@ -107,6 +107,53 @@ public class TapeStorageTest {
     }
 
     @Test
+    void interruptedReplacementRecoversOnlyCompletePendingBytes() throws IOException {
+        Path target = dir.resolve("tape_resume.bin");
+        Path pending = dir.resolve("tape_resume.bin.pending");
+        Files.write(target, new byte[]{1, 2, 3});
+        Files.write(pending, new byte[]{4, 5, 6});
+        Files.write(dir.resolve("tape_resume.bin.tmp"), new byte[]{7});
+        Assertions.assertArrayEquals(new byte[]{4, 5, 6}, TapeStorage.get("resume", 3).read(0, 3));
+        Assertions.assertArrayEquals(new byte[]{4, 5, 6}, Files.readAllBytes(target));
+        Assertions.assertFalse(Files.exists(pending));
+    }
+
+    @Test
+    void failedReplacementSurvivesShutdownAndWorldChange() throws IOException {
+        TapeStorage tape = TapeStorage.get("locked", 8);
+        tape.write(0, new byte[]{30});
+        Path target = Files.createDirectory(dir.resolve("tape_locked.bin"));
+        TapeStorage.saveAll();
+        tape.write(0, new byte[]{71});
+        TapeStorage.shutdown();
+        TapeStorage.setStorageDirectory(dir.resolve("other"));
+        Assertions.assertEquals(0, TapeStorage.get("locked", 8).readByte(0));
+        Files.delete(target);
+        TapeStorage.setStorageDirectory(dir);
+        Assertions.assertEquals(71, TapeStorage.get("locked", 8).readByte(0));
+    }
+
+    @Test
+    void failedStagingOnShutdownRetriesWithUniqueTempFile() throws IOException {
+        TapeStorage.get("busy", 8).write(0, new byte[]{9});
+        Files.createDirectory(dir.resolve("tape_busy.bin.tmp"));
+        TapeStorage.shutdown();
+        TapeStorage.setStorageDirectory(dir);
+        Assertions.assertEquals(9, TapeStorage.get("busy", 8).readByte(0));
+    }
+
+    @Test
+    void cachedTapeCanGrowWithoutDiscardingUnflushedBytes() {
+        var small = TapeStorage.get("grow", 4);
+        small.write(0, new byte[]{25});
+        var large = TapeStorage.get("grow", 8);
+        Assertions.assertSame(small, large);
+        Assertions.assertEquals(25, large.readByte(0));
+        Assertions.assertEquals(1, large.write(7, new byte[]{60}));
+        Assertions.assertEquals(60, small.readByte(7));
+    }
+
+    @Test
     public void maliciousIdCannotEscapeFolder() {
         TapeStorage storage = TapeStorage.get("../../evil", 8);
         storage.write(0, new byte[]{1});

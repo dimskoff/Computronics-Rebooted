@@ -3,7 +3,12 @@ package pl.asie.computronics.tape;
 import pl.asie.computronics.Computronics;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Arrays;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -23,7 +28,9 @@ public final class TapeStorage {
     private static Path storageDirectory;
 
     private final Path target;
-    private final byte[] data;
+    private static final int MAX_BYTES = 16 * 1024 * 1024;
+    private byte[] data;
+    private boolean staged;
     private boolean dirty;
 
     public static synchronized void setStorageDirectory(Path path) {
@@ -33,11 +40,19 @@ public final class TapeStorage {
 
     public static synchronized TapeStorage get(String id, int capacity) {
         if (id == null || id.isEmpty() || storageDirectory == null) return null;
-        return CACHE.computeIfAbsent(file(id), target -> {
+        if (capacity <= 0 || capacity > MAX_BYTES) return null;
+        TapeStorage tape = CACHE.computeIfAbsent(file(id), target -> {
             try {
+                recover(target);
+            } catch (IOException e) {
+                Computronics.LOGGER.error("Pending tape write could not be restored for {}", target, e);
+                return null;
+            }
+            try {
+                validate(target);
                 byte[] loaded = Files.readAllBytes(target);
                 // Never truncate an existing tape if the configured capacity shrank.
-                return new TapeStorage(target, loaded.length >= capacity ? loaded : java.util.Arrays.copyOf(loaded, capacity));
+                return new TapeStorage(target, loaded);
             } catch (NoSuchFileException e) {
                 return new TapeStorage(target, new byte[capacity]);
             } catch (IOException e) {
@@ -46,6 +61,34 @@ public final class TapeStorage {
                 return null;
             }
         });
+        if (tape != null) tape.ensureCapacity(capacity);
+        return tape;
+    }
+
+    private synchronized void ensureCapacity(int capacity) {
+        if (capacity > data.length) data = Arrays.copyOf(data, capacity);
+    }
+
+    private static void validate(Path path) throws IOException {
+        var attrs = Files.readAttributes(path, BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile() || attrs.size() > MAX_BYTES) throw new IOException("Invalid tape file: " + path);
+    }
+
+    private static Path pending(Path path) {
+        return path.resolveSibling(path.getFileName() + ".pending");
+    }
+
+    private static void recover(Path target) throws IOException {
+        Path pending = pending(target);
+        try {
+            validate(pending);
+        } catch (NoSuchFileException absent) {
+            return;
+        }
+        // Only a fully written file is renamed to .pending. A .tmp may be incomplete.
+        if (Files.size(pending) == 0) throw new IOException("Empty pending tape: " + pending);
+        replace(pending, target);
+        Computronics.LOGGER.info("Recovered interrupted tape write for {}", target);
     }
 
     /** Save only an already opened tape. An ejected or unloaded drive need not pin its data. */
@@ -67,7 +110,9 @@ public final class TapeStorage {
 
     /** Flushes and forgets everything (server stopped / world switched). */
     public static synchronized void shutdown() {
-        saveAll();
+        for (TapeStorage tape : CACHE.values()) {
+            tape.finish();
+        }
         CACHE.clear();
         storageDirectory = null;
     }
@@ -77,7 +122,7 @@ public final class TapeStorage {
         this.data = data;
     }
 
-    public int getCapacity() {
+    public synchronized int getCapacity() {
         return data.length;
     }
 
@@ -96,7 +141,7 @@ public final class TapeStorage {
     }
 
     /** Writes bytes at {@code position}, returns how many fit. */
-    public int write(int position, byte[] bytes) {
+    public synchronized int write(int position, byte[] bytes) {
         return write(position, bytes, data.length);
     }
 
@@ -105,24 +150,66 @@ public final class TapeStorage {
         if (bytes == null || position < 0 || position >= data.length || limit <= 0) return 0;
         int n = Math.min(limit, Math.min(bytes.length, data.length - position));
         System.arraycopy(bytes, 0, data, position, n);
-        if (n > 0) dirty = true;
+        if (n > 0) {
+            dirty = true;
+            staged = false;
+        }
         return n;
+    }
+
+    private static void replace(Path from, Path to) throws IOException {
+        try {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void commit(boolean freshTemp) throws IOException {
+        Path pending = pending(target);
+        if (!staged) {
+            Files.createDirectories(target.getParent());
+            Path tmp = freshTemp ? Files.createTempFile(target.getParent(), target.getFileName() + "-", ".tmp")
+                    : target.resolveSibling(target.getFileName() + ".tmp");
+            try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                ByteBuffer buffer = ByteBuffer.wrap(data);
+                while (buffer.hasRemaining()) out.write(buffer);
+                out.force(true);
+            }
+            replace(tmp, pending);
+            staged = true;
+        }
+        try {
+            replace(pending, target);
+        } catch (NoSuchFileException e) {
+            staged = false;
+            throw e;
+        }
+        staged = false;
+        dirty = false;
     }
 
     public synchronized void save() {
         if (!dirty) return;
         try {
-            Files.createDirectories(target.getParent());
-            Path tmp = target.resolveSibling(target.getFileName() + ".tmp");
-            Files.write(tmp, data);
-            try {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-            dirty = false;
+            commit(false);
         } catch (IOException e) {
-            Computronics.LOGGER.error("Failed to save tape {}", target, e);
+            Computronics.LOGGER.error("Failed to save tape {}. Will retry.", target, e);
+        }
+    }
+
+    private synchronized void finish() {
+        if (!dirty) return;
+        try {
+            // A stale or locked .tmp must not prevent the final write.
+            commit(true);
+        } catch (IOException e) {
+            if (staged) {
+                Computronics.LOGGER.warn("Tape {} will be recovered from {} on next access", target, pending(target), e);
+            } else {
+                Computronics.LOGGER.error("Cannot persist final changes to {}. Check free space and permissions.", target, e);
+            }
         }
     }
 
