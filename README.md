@@ -3,6 +3,27 @@
 An [OpenComputers: Rebooted](https://github.com/PC-Logix/OpenComputers) addon for **Minecraft 1.21.1 / NeoForge**,
 continuing the original Computronics by asie and Vexatos.
 
+[Download on CurseForge](https://www.curseforge.com/minecraft/mc-mods/computronics-rebooted) · [GitHub Releases](https://github.com/dimskoff/Computronics-Rebooted/releases) · [Changelog](changelog.md) · [OC callbacks](docs/CALLBACKS.md)
+
+## Install or upgrade to 2.0.2
+
+1. Install Java 21, NeoForge and OpenComputers: Rebooted. See the tested versions below.
+2. Stop the game and server. When upgrading, back up the **entire world**, including
+   `computronics/tapes`, and keep a copy of your configuration.
+3. Put `computronics-2.0.2.jar` in the `mods` folder on the server and each client.
+   Remove older Computronics JARs. The sources archive is for developers only.
+4. After upgrading, check tape playback, panel wiring and OC addresses on a copy
+   of your world before switching your server over.
+
+### Changes since beta.3
+
+- Tape drives recover interrupted saves and support media tokens to detect cassette swaps.
+- Panels retain legacy layouts and validate signal links. The default update limit is
+  20 writes per panel per 20 ticks. See [configuration](docs/CONFIGURATION.md).
+- Large networks connect in stages to reduce server stalls. Wait for the expected
+  components before starting automation. Events before connection are not replayed.
+- Laser transceivers check crossings every tick. Pocket terminals preserve the configured port.
+
 ## Requirements
 
 | | Version |
@@ -11,7 +32,10 @@ continuing the original Computronics by asie and Vexatos.
 | NeoForge | 21.1.x |
 | OpenComputers: Rebooted | 1.9.4 or newer |
 
-Server tests currently cover NeoForge 21.1.248 with OpenComputers 1.9.4-5 and 1.9.5.
+Tested with NeoForge 21.1.248 and OpenComputers 1.9.4-5 and 1.9.5. A two-client
+local multiplayer test covered reconnects and 768 devices on one OC network.
+Both runs verified all 256 panel switch states on the guest after the load test.
+
 See the [migration guide](docs/WIKI.md), [English manual](src/main/resources/assets/computronics/doc/en_us/computronics/index.md)
 and [руководство на русском](src/main/resources/assets/computronics/doc/ru_ru/computronics/index.md).
 
