@@ -44,7 +44,7 @@ public final class ClientAudioManager {
                 sources.put(pos, source);
             }
             source.push(payload, categoryVolume());
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             // Never let an audio driver problem crash the client; disable streaming for the session.
             failed = true;
             Computronics.LOGGER.error("Computronics: audio streaming failed, disabling tape playback for this session", t);
@@ -85,6 +85,11 @@ public final class ClientAudioManager {
     @SubscribeEvent
     public void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         stopAll();
+        failed = false;
+    }
+
+    public void contextReplaced() {
+        sources.clear();
         failed = false;
     }
 

@@ -1,0 +1,65 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+// A separate test mod. Load the packaged Computronics JAR, not its development classes.
+def modRoot = projectDir.parentFile.parentFile
+def props = new Properties()
+new File(modRoot, 'gradle.properties').withInputStream { props.load(it) }
+def release = new File(modRoot, "build/libs/computronics-${props.mod_version}.jar")
+def oc = new File(modRoot, providers.gradleProperty('ocRuntimeJar').getOrElse('libs/opencomputers-1.9.4-5.jar'))
+if (!release.isFile() || !oc.isFile()) throw new GradleException("Build the release JAR and check OC before running the client test: $release, $oc")
+
+group = 'local.computronics'
+version = '1.0'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+neoForge {
+    version = props.neoforge_version
+    parchment {
+        mappingsVersion = props.mapping_version
+        minecraftVersion = props.minecraft_version
+    }
+    mods {
+        register('computronics_test') { sourceSet sourceSets.main }
+    }
+    runs {
+        client {
+            client()
+            gameDirectory = project.file('run')
+            programArguments.addAll(['--width', '854', '--height', '480'])
+            systemProperty 'computronics.test', 'true'
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+}
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.neoforged.net/releases' }
+    maven { url = 'https://maven.parchmentmc.org' }
+}
+dependencies {
+    implementation files(release, oc)
+}
+tasks.named('runClient').configure {
+    doFirst {
+        def options = file('run/options.txt')
+        if (!options.exists()) {
+            options.parentFile.mkdirs()
+            options.text = '''version:3955
+onboardAccessibility:false
+pauseOnLostFocus:false
+renderDistance:4
+simulationDistance:5
+maxFps:45
+soundCategory_master:0.1
+soundCategory_music:0.0
+'''
+        }
+        file('run/client-pass.txt').delete()
+    }
+    doLast {
+        if (!file('run/client-pass.txt').isFile()) throw new GradleException("Client exited without completing the smoke test")
+    }
+}

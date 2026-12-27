@@ -116,12 +116,12 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
-tasks.named('jar', Jar).configure {
-    exclude 'li/**'
-}
-
-tasks.named('sourcesJar', Jar).configure {
-    exclude 'li/**'
+// Keep development tests and their structure out of player distributions.
+['jar', 'sourcesJar'].each { taskName ->
+    tasks.named(taskName, Jar).configure {
+        exclude 'li/**', 'pl/asie/computronics/gametest/**',
+                'pl/asie/computronics/oc/DriverGameTests*', 'data/computronics/structure/empty.nbt'
+    }
 }
 
 // Expand gradle.properties values into META-INF/neoforge.mods.toml (standard MDK pattern).

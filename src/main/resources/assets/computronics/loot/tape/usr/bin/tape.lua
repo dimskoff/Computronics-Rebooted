@@ -58,6 +58,18 @@ local function getTapeDrive()
   --End of gamax92's part
 end
 
+local writing = args[1] == "write" or args[1] == "wipe" or (args[1] == "label" and args[2])
+if writing and not options.address then
+  local first
+  for address in component.list("tape_drive", true) do
+    if first then
+      io.stderr:write("Multiple tape drives. Select a drive with --address=<address>.\n")
+      return
+    end
+    first = address
+  end
+end
+
 local tape = getTapeDrive()
 if not tape then return end
 
@@ -152,9 +164,27 @@ local function confirm(msg)
   end
 end
 
+-- Only Computronics provides an insertion token. Older and native OC drives
+-- keep their original one-argument callbacks.
+local token
+if writing and tape.getMediaToken then
+  token = tape.getMediaToken()
+  if not token then
+    io.stderr:write("Tape is no longer present.\n")
+    return
+  end
+end
+
+local function seekForWrite(offset)
+  if token then return tape.seek(offset, token) end
+  return tape.seek(offset)
+end
+
 local function writeChunk(bytes)
   if not tape.isReady() then return nil, "Tape was removed during writing." end
-  local written, reason = tape.write(bytes)
+  local written, reason
+  if token then written, reason = tape.write(bytes, token)
+  else written, reason = tape.write(bytes) end
   if written ~= #bytes then
     return nil, reason or ("Only %s of %d bytes written."):format(tostring(written), #bytes)
   end
@@ -165,7 +195,7 @@ local function wipe()
   if not confirm("Are you sure you want to wipe this tape?") then return end
   local capacity = tape.getSize()
   tape.stop()
-  local moved, reason = tape.seek(-capacity)
+  local moved, reason = seekForWrite(-capacity)
   if not moved then
     io.stderr:write((reason or "Could not rewind tape") .. "\n")
     return
@@ -178,7 +208,8 @@ local function wipe()
       return
     end
   end
-  tape.seek(-capacity)
+  local rewound, err = seekForWrite(-capacity)
+  if not rewound then io.stderr:write((err or "Could not rewind tape") .. "\n") return end
   print("Done.")
 end
 
@@ -245,7 +276,7 @@ local function writeTape(path)
     end
     local limit = math.min(capacity, size or capacity)
     tape.stop()
-    assert(tape.seek(-capacity))
+    assert(seekForWrite(-capacity))
     local _, y = term.getCursor()
     local total = 0
     local deadline = remote and uptime() + timeout
@@ -266,7 +297,7 @@ local function writeTape(path)
         term.write(("Written %d of %d bytes... (%.2f %%)"):format(total, limit, 100 * total / limit))
       end
     end
-    assert(tape.seek(-capacity))
+    assert(seekForWrite(-capacity))
   end)
   if file then
     if remote then file.close() else file:close() end

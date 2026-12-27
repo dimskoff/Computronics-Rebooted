@@ -154,6 +154,38 @@ public class TapeStorageTest {
     }
 
     @Test
+    void idleWritebackSavesWithoutWorldSaveAndDoesNotLoseLaterEdits() throws Exception {
+        TapeStorage tape = TapeStorage.get("background", 64);
+        tape.write(0, new byte[]{11});
+        Path file = dir.resolve("tape_background.bin");
+        for (int i = 0; i < 39; i++) TapeStorage.tick();
+        Assertions.assertFalse(Files.exists(file));
+        TapeStorage.tick();
+        for (int n = 0; n < 500 && !Files.exists(file); n++) Thread.sleep(10);
+        Assertions.assertEquals(11, Files.readAllBytes(file)[0]);
+        tape.write(0, new byte[]{22});
+        for (int i = 0; i < 40; i++) TapeStorage.tick();
+        tape.write(0, new byte[]{33});
+        TapeStorage.shutdown();
+        Assertions.assertEquals(33, Files.readAllBytes(file)[0]);
+    }
+
+    @Test
+    void queuedWriterCannotOverwriteNewWorldOrReopenedTape() throws Exception {
+        for (int i = 1; i <= 16; i++) {
+            var tape = TapeStorage.get("reopen", 64 * 1024);
+            tape.write(0, new byte[]{(byte) i});
+            for (int n = 0; n < 40; n++) TapeStorage.tick();
+            TapeStorage.flush("reopen", true);
+        }
+        TapeStorage.setStorageDirectory(dir.resolve("other"));
+        TapeStorage.get("reopen", 32).write(0, new byte[]{42});
+        TapeStorage.shutdown();
+        Assertions.assertEquals(16, Files.readAllBytes(dir.resolve("tape_reopen.bin"))[0]);
+        Assertions.assertEquals(42, Files.readAllBytes(dir.resolve("other/tape_reopen.bin"))[0]);
+    }
+
+    @Test
     public void maliciousIdCannotEscapeFolder() {
         TapeStorage storage = TapeStorage.get("../../evil", 8);
         storage.write(0, new byte[]{1});

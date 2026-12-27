@@ -4,6 +4,8 @@ The **Tape Drive** is an industrial audio and binary storage device capable of i
 
 The component is called `tape_drive`. If both OpenComputers and Computronics drives are connected, use `tape --address=<address> play` or `component.proxy(address)` to select the correct one. Computronics uses its own [tapes](../item/tape.md) and DFPWM at 32,768 Hz.
 
+When more than one drive is connected, select a drive with `--address=<address>` for write, wipe and label changes. On Computronics drives, `getMediaToken()` returns a token for the current insertion. Pass it as the optional second argument to `write(data, token)` or `seek(offset, token)`. Removing, reinserting or reloading the tape invalidates the token. A stale token returns `nil, "tape changed"` and leaves the new medium untouched.
+
 ## Operation
 
 Right-click with a tape to insert it. Right-click with an empty hand to remove it. The drive emits `tape_inserted` and `tape_removed` with its address.

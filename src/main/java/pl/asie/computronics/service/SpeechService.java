@@ -21,11 +21,18 @@ public final class SpeechService {
 
     private SpeechService() {}
 
+    public static long durationMs(String text) {
+        return BASE_MS + MS_PER_CHAR * text.codePointCount(0, text.length());
+    }
+
     public static final class SpeechState {
         private volatile float volume = 1.0f;
         private volatile float pitch = 1.0f;
         private volatile long speakingUntil = 0L;
         private long lastSayTick = Long.MIN_VALUE;
+        private BlockPos origin;
+        private net.minecraft.resources.ResourceKey<Level> dimension;
+        private final java.util.Set<java.util.UUID> audience = new java.util.HashSet<>();
 
         public float getVolume() {
             return volume;
@@ -113,24 +120,27 @@ public final class SpeechService {
         }
         String clean = ChatService.stripFormatting(text).replaceAll("\\p{Cntrl}", " ").trim();
         int maxLen = maxTextLength();
-        boolean truncated = clean.length() > maxLen;
-        if (truncated) clean = clean.substring(0, maxLen);
+        boolean truncated = clean.codePointCount(0, clean.length()) > maxLen;
+        if (truncated) clean = clean.substring(0, clean.offsetByCodePoints(0, maxLen));
         if (clean.isEmpty()) {
             return new Object[]{false, "empty text"};
         }
 
         state.lastSayTick = now;
-        state.speakingUntil = System.currentTimeMillis() + BASE_MS + MS_PER_CHAR * clean.length();
+        state.speakingUntil = System.currentTimeMillis() + durationMs(clean);
 
+        state.audience.clear();
+        state.origin = BlockPos.containing(pos);
+        state.dimension = sl.dimension();
         int range = audibleRange(state);
         if (range > 0) {
-            BlockPos bp = BlockPos.containing(pos);
             float vol = (float) (state.getVolume() * baseVolume());
-            SpeechBoxPayload payload = new SpeechBoxPayload(bp, clean, state.getPitch(), vol, range);
+            SpeechBoxPayload payload = new SpeechBoxPayload(state.origin, clean, state.getPitch(), vol, range);
             double r2 = (double) range * range;
             for (ServerPlayer player : sl.players()) {
                 if (player.distanceToSqr(pos) <= r2) {
                     PacketDistributor.sendToPlayer(player, payload);
+                    state.audience.add(player.getUUID());
                 }
             }
         }
@@ -140,16 +150,19 @@ public final class SpeechService {
     public static Object[] stop(SpeechState state, Level level, Vec3 pos) {
         boolean wasSpeaking = state.isProcessing();
         state.speakingUntil = 0L;
-        if (wasSpeaking && level instanceof ServerLevel sl && pos != null) {
-            int range = Math.max(audibleRange(state), 1);
-            SpeechBoxPayload payload = new SpeechBoxPayload(BlockPos.containing(pos), "", state.getPitch(), 0f, range);
-            double r2 = (double) range * range;
-            for (ServerPlayer player : sl.players()) {
-                if (player.distanceToSqr(pos) <= r2) {
-                    PacketDistributor.sendToPlayer(player, payload);
+        // A robot may have moved or changed volume since say(). Address the original
+        // source and listeners, even when they are now outside the current radius.
+        if (wasSpeaking && level instanceof ServerLevel sl && state.origin != null) {
+            var stop = new SpeechBoxPayload(state.origin, "", state.getPitch(), 0f, 0);
+            for (var id : state.audience) {
+                ServerPlayer player = sl.getServer().getPlayerList().getPlayer(id);
+                if (player != null && player.level().dimension().equals(state.dimension)) {
+                    PacketDistributor.sendToPlayer(player, stop);
                 }
             }
         }
+        state.audience.clear();
+        state.origin = null;
         return new Object[]{true};
     }
 }

@@ -20,6 +20,12 @@ import pl.asie.computronics.item.*;
 
 public class ComputronicsClient {
 
+    public static void onSoundReload(net.neoforged.neoforge.client.event.sound.SoundEngineLoadEvent event) {
+        // Old OpenAL names may already be in use by the new sound engine.
+        pl.asie.computronics.client.audio.ClientAudioManager.INSTANCE.contextReplaced();
+        pl.asie.computronics.client.audio.BeepSynth.contextReplaced();
+    }
+
     public static void onRegisterRenderers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(pl.asie.computronics.init.ModBlockEntities.CONTROL_PANEL.get(), ControlPanelRenderer::new);
         event.registerBlockEntityRenderer(pl.asie.computronics.init.ModBlockEntities.TAPE_DRIVE.get(), TapeDriveRenderer::new);
@@ -29,14 +35,19 @@ public class ComputronicsClient {
 
     public static void onClientSetup(final FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
+            NeoForge.EVENT_BUS.register(PocketTerminalRenderer.INSTANCE);
+            NeoForge.EVENT_BUS.register(RackMountableRenderer.INSTANCE);
+            NeoForge.EVENT_BUS.register(ComputronicsClient.class);
+            NeoForge.EVENT_BUS.register(pl.asie.computronics.client.audio.ClientAudioManager.INSTANCE);
+            pl.asie.computronics.util.SidedHooks.setPanelConfigOpener(pl.asie.computronics.client.gui.ControlPanelConfigScreen::open);
+            pl.asie.computronics.util.SidedHooks.setPanelGeometryOpener(pl.asie.computronics.client.gui.PanelGeometryScreen::open);
+            NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.LevelEvent.Unload unload) -> {
+                if (unload.getLevel().isClientSide()) {
+                    pl.asie.computronics.client.peripheral.SpeechClientHandler.reset();
+                    pl.asie.computronics.client.audio.BeepSynth.stopAll();
+                }
+            });
             try {
-                NeoForge.EVENT_BUS.register(PocketTerminalRenderer.INSTANCE);
-                NeoForge.EVENT_BUS.register(RackMountableRenderer.INSTANCE);
-                NeoForge.EVENT_BUS.register(ComputronicsClient.class);
-                NeoForge.EVENT_BUS.register(pl.asie.computronics.client.audio.ClientAudioManager.INSTANCE);
-                pl.asie.computronics.util.SidedHooks.setPanelConfigOpener(pl.asie.computronics.client.gui.ControlPanelConfigScreen::open);
-                pl.asie.computronics.util.SidedHooks.setPanelGeometryOpener(pl.asie.computronics.client.gui.PanelGeometryScreen::open);
-
                 Manual.addProvider(new ResourceContentProvider("computronics", "doc/"));
                 Manual.addTab(
                         new ItemStackTabIconRenderer(new ItemStack(ModItems.TAPE_DRIVE.get())),
@@ -66,8 +77,8 @@ public class ComputronicsClient {
                     }
                 });
                 Computronics.LOGGER.info("Computronics: OpenComputers Manual and Pocket Terminal Renderer initialized successfully.");
-            } catch (Throwable t) {
-                Computronics.LOGGER.warn("Computronics: Could not initialize client systems: {}", t.getMessage());
+            } catch (RuntimeException | LinkageError t) {
+                Computronics.LOGGER.warn("Computronics: Could not register OpenComputers manual pages", t);
             }
         });
     }

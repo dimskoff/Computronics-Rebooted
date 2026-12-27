@@ -49,6 +49,10 @@ public final class ChatService {
         if (l != null) LISTENERS.remove(l);
     }
 
+    public static void clearListeners() {
+        LISTENERS.clear();
+    }
+
     /** Per-device persisted state (distance, name) and transient cooldown. */
     public static final class ChatState {
         private volatile int distance;
@@ -140,7 +144,7 @@ public final class ChatService {
     }
 
     private static String limit(String s, int max) {
-        return s.length() > max ? s.substring(0, max) : s;
+        return s.codePointCount(0, s.length()) > max ? s.substring(0, s.offsetByCodePoints(0, max)) : s;
     }
 
     public static String sanitizeName(String n) {
@@ -234,7 +238,7 @@ public final class ChatService {
             Node node = l.chatNode();
             Level level = l.chatLevel();
             Vec3 pos = l.chatPosition();
-            if (node == null || node.network() == null || level == null || pos == null) continue;
+            if (node == null || node.network() == null || level == null || level.getServer() != player.getServer() || pos == null) continue;
             int range = clampDistance(l.chatState().getDistance());
             if (!inReach(player, level, pos, range)) continue;
             if (RFJammerManager.INSTANCE.isJammed(level, pos)) continue;

@@ -8,30 +8,43 @@ import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.Arrays;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Raw byte storage of one tape, backed by {@code <world>/computronics/tapes/tape_<id>.bin}.
  * <p>
  * The head position is NOT stored here (it belongs to the tape item / drive). Writes only mark the
- * tape dirty; data is flushed by {@link #saveAll()} on world save and server stop, instead of
- * rewriting up to 16 MB of file on every {@code write()} call.
+ * tape dirty. A single worker saves idle tapes. Unload, world save and shutdown still flush
+ * the latest version synchronously. The worker takes only the tape monitor, never the cache lock.
  */
 public final class TapeStorage {
     private static final Map<Path, TapeStorage> CACHE = new HashMap<>();
     private static Path storageDirectory;
+    private static volatile long tick;
+    private static ExecutorService writer;
+    private static Future<?> activeWrite;
+
+    private static final int IDLE_TICKS = 40;
+    private static final int MAX_DIRTY_TICKS = 600;
+    private static final int RETRY_TICKS = 200;
+
+    private static final int MAX_BYTES = 16 * 1024 * 1024;
 
     private final Path target;
-    private static final int MAX_BYTES = 16 * 1024 * 1024;
     private byte[] data;
     private boolean staged;
     private boolean dirty;
+    private long firstDirtyTick;
+    private volatile long saveAt = Long.MAX_VALUE;
 
     public static synchronized void setStorageDirectory(Path path) {
         if (storageDirectory != null && !storageDirectory.equals(path)) shutdown();
@@ -103,6 +116,25 @@ public final class TapeStorage {
         }
     }
 
+    /** Called once per server tick. Do not retain a queue of tapes or duplicate their buffers. */
+    public static synchronized void tick() {
+        if (storageDirectory == null) return;
+        tick++;
+        if (activeWrite != null && !activeWrite.isDone()) return;
+        for (TapeStorage tape : CACHE.values()) {
+            if (tick < tape.saveAt) continue;
+            if (writer == null) writer = Executors.newSingleThreadExecutor(
+                    Thread.ofPlatform().daemon().name("Computronics tape writer").factory());
+            activeWrite = writer.submit(tape::saveIfDue);
+            return;
+        }
+    }
+
+    private synchronized void saveIfDue() {
+        // A write, unload or world save can win the race with scheduling.
+        if (dirty && tick >= saveAt) save();
+    }
+
     /** Flushes every dirty tape to disk. */
     public static synchronized void saveAll() {
         CACHE.values().forEach(TapeStorage::save);
@@ -110,6 +142,13 @@ public final class TapeStorage {
 
     /** Flushes and forgets everything (server stopped / world switched). */
     public static synchronized void shutdown() {
+        // The worker never needs the cache monitor. Drain it before changing worlds.
+        if (writer != null) {
+            writer.close();
+            writer = null;
+            activeWrite = null;
+        }
+        tick = 0;
         for (TapeStorage tape : CACHE.values()) {
             tape.finish();
         }
@@ -151,8 +190,11 @@ public final class TapeStorage {
         int n = Math.min(limit, Math.min(bytes.length, data.length - position));
         System.arraycopy(bytes, 0, data, position, n);
         if (n > 0) {
+            long now = tick;
+            if (!dirty) firstDirtyTick = now;
             dirty = true;
             staged = false;
+            saveAt = Math.min(now + IDLE_TICKS, firstDirtyTick + MAX_DIRTY_TICKS);
         }
         return n;
     }
@@ -188,6 +230,7 @@ public final class TapeStorage {
         }
         staged = false;
         dirty = false;
+        saveAt = Long.MAX_VALUE;
     }
 
     public synchronized void save() {
@@ -195,6 +238,8 @@ public final class TapeStorage {
         try {
             commit(false);
         } catch (IOException e) {
+            firstDirtyTick = tick;
+            saveAt = firstDirtyTick + RETRY_TICKS;
             Computronics.LOGGER.error("Failed to save tape {}. Will retry.", target, e);
         }
     }

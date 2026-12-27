@@ -34,6 +34,10 @@ public class RFJammerManager {
         }
     }
 
+    public void clear() {
+        activeJammers.clear();
+    }
+
     public static double maxRange() {
         var range = ComputronicsServerConfig.SERVER.rfJammerMaxRange;
         return ComputronicsServerConfig.SPEC.isLoaded() ? range.get() : range.getDefault();

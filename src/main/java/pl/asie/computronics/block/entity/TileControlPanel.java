@@ -63,7 +63,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     private final Map<Integer, String> holders = new HashMap<>();
     private int offset;
     private int tilt;
-    private volatile boolean syncPending;
+    private final java.util.concurrent.atomic.AtomicBoolean syncPending = new java.util.concurrent.atomic.AtomicBoolean();
     /** Direct OC callbacks must not read the Level from the executor thread. */
     private volatile long serverTime;
     private PanelOrientation orientationCache;
@@ -224,7 +224,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     }
 
     public void markDirtyAndSync() {
-        syncPending = true;
+        syncPending.set(true);
     }
 
     @Override
@@ -244,18 +244,17 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
                     String who = holders.remove(c.id());
                     signal("panel_hold", c.id(), false, who == null ? "" : who, c.x + 1, c.y + 1);
                     playSound(ModSounds.BUTTON_RELEASE.get(), 1.0f);
-                    syncPending = true;
+                    syncPending.set(true);
                 } else if (c.type == PanelComponentType.BUTTON && last != null && last > 0 && value == 0) {
-                    syncPending = true;
+                    syncPending.set(true);
                 }
                 sentOutputs.put(c.id(), value);
                 Signals.propagate(level, pos, this, c.id());
             }
         }
-        if (refresh && Signals.pruneDeadLinks(level, pos, this, sources)) syncPending = true;
+        if (refresh && Signals.pruneDeadLinks(level, pos, this, sources)) syncPending.set(true);
 
-        if (syncPending) {
-            syncPending = false;
+        if (syncPending.getAndSet(false)) {
             setChanged();
             level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
         }

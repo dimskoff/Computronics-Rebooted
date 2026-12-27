@@ -140,7 +140,7 @@ class OpenOsTest {
             local closed=false
             local reads=0
             local r={finishConnect=function() return true end,response=function() return 200,"OK",{["Content-Length"]={"12"}} end,close=function() closed=true end,read=function(n) reads=reads+1; if reads==1 then return "" else return string.rep("a", n) end end}
-            package.loaded.component={isAvailable=function() return true end,get=function()return nil end,tape_drive=tape,internet={request=function() return r end}}
+            package.loaded.component={list=function() return pairs({drive=true}) end,isAvailable=function() return true end,get=function()return nil end,tape_drive=tape,internet={request=function() return r end}}
             package.loaded.filesystem={size=function()return 7 end}
             package.loaded.shell={resolve=function(p) return p end,parse=function(...)return {...},options end}
             package.loaded.term={getCursor=function()return 0,1 end,setCursor=function()end,write=function()end}
@@ -165,6 +165,20 @@ class OpenOsTest {
             closed=false; r.read=function() return "" end;run("write","http://empty");assert(closed and now>=10)
             closed=false; tape.write=function()return 1 end; run("write","local");assert(closed and errors[#errors]:find("Only 1"))
             run("write")
+            local component=package.loaded.component
+            local single=component.list
+            component.list=function() return pairs({a=true,b=true}) end
+            tape.write=function()error("wrong tape")end
+            run("wipe")
+            assert(errors[#errors]:find("Multiple tape drives"))
+            component.list=single
+            tape.getMediaToken=function() return "original" end
+            tape.write=function(bytes,token)
+              assert(token=="original")
+              return nil,"tape changed"
+            end
+            run("wipe")
+            assert(errors[#errors]:find("tape changed"))
             """, "tape").call();
     }
 }

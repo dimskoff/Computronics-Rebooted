@@ -14,6 +14,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -54,18 +55,19 @@ public class PocketTerminalRenderer {
 
         ps.pushPose();
 
-        // 1. Right Hand / Arm positioning (matching OpenComputers widescreen tablet)
-        float side = 1.0f; // Right hand
+        HumanoidArm arm = event.getHand() == InteractionHand.MAIN_HAND
+                ? player.getMainArm() : player.getMainArm().getOpposite();
+        float side = arm == HumanoidArm.RIGHT ? 1f : -1f;
         ps.translate(side * 0.125f, -0.125f, 0.0f);
 
         if (!player.isInvisible()) {
             ps.pushPose();
             ps.mulPose(Axis.ZP.rotationDegrees(side * 10.0f));
-            renderArm(player, ps, buffer, light, equip, swing);
+            renderArm(player, ps, buffer, light, equip, swing, side);
             ps.popPose();
         }
 
-        // 2. Position handheld widescreen tablet in front of player's right hand
+        // 2. Position handheld widescreen tablet in front of selected hand
         ps.pushPose();
         ps.translate(side * 0.52f, -0.10f + equip * -1.2f, -0.74f);
         float sqrtSwing = Mth.sqrt(swing);
@@ -82,7 +84,7 @@ public class PocketTerminalRenderer {
         ps.mulPose(Axis.YP.rotationDegrees(180.0f));
         ps.mulPose(Axis.ZP.rotationDegrees(180.0f));
         ps.mulPose(Axis.XP.rotationDegrees(-26.0f));
-        ps.mulPose(Axis.YP.rotationDegrees(13.0f));
+        ps.mulPose(Axis.YP.rotationDegrees(side * 13.0f));
 
         // Scale tablet model
         ps.scale(0.0058f, 0.0058f, 0.0058f);
@@ -102,25 +104,25 @@ public class PocketTerminalRenderer {
         ps.popPose();
     }
 
-    private void renderArm(LocalPlayer player, PoseStack ps, MultiBufferSource buffer, int light, float equip, float swing) {
+    private void renderArm(LocalPlayer player, PoseStack ps, MultiBufferSource buffer, int light, float equip, float swing, float side) {
         ps.pushPose();
         float f = Mth.sqrt(swing);
         float f1 = -0.3f * Mth.sin(f * (float) Math.PI);
         float f2 = 0.4f * Mth.sin(f * ((float) Math.PI * 2.0f));
         float f3 = -0.4f * Mth.sin(swing * (float) Math.PI);
-        ps.translate(f1 + 0.64f, f2 - 0.6f + equip * -0.6f, f3 - 0.72f);
-        ps.mulPose(Axis.YP.rotationDegrees(45.0f));
-        ps.mulPose(Axis.YP.rotationDegrees(Mth.sin(f * (float) Math.PI) * 70.0f));
-        ps.mulPose(Axis.ZP.rotationDegrees(equip * equip * -20.0f));
-        ps.translate(-1.0f, 3.6f, 3.5f);
-        ps.mulPose(Axis.ZP.rotationDegrees(120.0f));
+        ps.translate(side * (f1 + 0.64f), f2 - 0.6f + equip * -0.6f, f3 - 0.72f);
+        ps.mulPose(Axis.YP.rotationDegrees(side * 45.0f));
+        ps.mulPose(Axis.YP.rotationDegrees(side * Mth.sin(f * (float) Math.PI) * 70.0f));
+        ps.mulPose(Axis.ZP.rotationDegrees(side * Mth.sin(swing * swing * (float) Math.PI) * -20.0f));
+        ps.translate(-side, 3.6f, 3.5f);
+        ps.mulPose(Axis.ZP.rotationDegrees(side * 120.0f));
         ps.mulPose(Axis.XP.rotationDegrees(200.0f));
-        ps.mulPose(Axis.YP.rotationDegrees(-135.0f));
-        ps.translate(5.6f, 0.0f, 0.0f);
+        ps.mulPose(Axis.YP.rotationDegrees(side * -135.0f));
+        ps.translate(side * 5.6f, 0.0f, 0.0f);
 
-        PlayerRenderer pr = (PlayerRenderer) Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(player);
-        if (pr != null) {
-            pr.renderRightHand(ps, buffer, light, player);
+        if (Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(player) instanceof PlayerRenderer pr) {
+            if (side > 0) pr.renderRightHand(ps, buffer, light, player);
+            else pr.renderLeftHand(ps, buffer, light, player);
         }
         ps.popPose();
     }
@@ -157,7 +159,7 @@ public class PocketTerminalRenderer {
     private void renderScreen(ItemStack stack, CompoundTag tag, PoseStack ps, MultiBufferSource buffer) {
         boolean active = tag.getBoolean("active");
         double energy = tag.getDouble("energy");
-        int port = tag.contains("port") ? tag.getInt("port") : ItemPocketTerminal.DEFAULT_PORT;
+        int port = ItemPocketTerminal.getListeningPort(stack);
         String title = tag.contains("title") ? tag.getString("title") : "";
         int defaultFg = tag.contains("fg_col") ? tag.getInt("fg_col") & 0xFFFFFF : 0x00FF66;
 
@@ -183,7 +185,11 @@ public class PocketTerminalRenderer {
             String s = tag.getString("line_" + line);
             if (s.isEmpty()) continue;
             int fg = tag.contains("fg_line_" + line) ? tag.getInt("fg_line_" + line) & 0xFFFFFF : defaultFg;
+            // Wide glyphs such as Cyrillic capitals can overflow even a 32-cell row.
+            ps.pushPose();
+            ps.scale(Math.min(1f, 220f / Math.max(1, font.width(s))), 1f, 1f);
             text(font, s, 0, y0 + line * 9, fg, ps, buffer);
+            ps.popPose();
         }
         ps.popPose();
     }

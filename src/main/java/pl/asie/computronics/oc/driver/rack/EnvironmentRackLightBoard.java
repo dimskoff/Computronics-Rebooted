@@ -34,9 +34,14 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
     public static final int MAX_LIGHTS = 42;
 
     private final EnvironmentHost host;
-    private final int[] colors = new int[MAX_LIGHTS];
-    private final boolean[] active = new boolean[MAX_LIGHTS];
-    private int mode;
+    // Only the server writes lights, but direct OC getters can run on worker threads.
+    private static final class Light {
+        volatile int color;
+        volatile boolean active;
+    }
+
+    private final Light[] lights = new Light[MAX_LIGHTS];
+    private volatile int mode;
     private boolean powered = true;
 
     public EnvironmentRackLightBoard(EnvironmentHost host) {
@@ -45,6 +50,7 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
 
     public EnvironmentRackLightBoard(EnvironmentHost host, int initialMode) {
         this.host = host;
+        java.util.Arrays.setAll(lights, i -> new Light());
         this.mode = clampMode(initialMode);
         setNode(Network.newNode(this, Visibility.Network)
                 .withComponent("light_board", Visibility.Network)
@@ -62,7 +68,7 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
         if (host == null || host.getEnvironmentLevel() == null || host.getEnvironmentLevel().isClientSide()) return;
         int count = 0;
         for (int i = 0, max = maxLights(); i < max; i++) {
-            if (active[i]) count++;
+            if (lights[i].active) count++;
         }
         double cost = count * ComputronicsServerConfig.SERVER.rackLightBoardEnergyPerTick.get();
         boolean hasPower = OCData.tryConsume(node(), cost);
@@ -93,30 +99,30 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
     public Object[] setColor(Context context, Arguments args) {
         int idx = checkIndex(args, 0);
         int color = args.checkInteger(1) & 0xFFFFFF;
-        boolean changed = colors[idx] != color;
-        colors[idx] = color;
+        boolean changed = lights[idx].color != color;
+        lights[idx].color = color;
         if (changed) markRackDirty();
         return new Object[]{true};
     }
 
     @Callback(direct = true, doc = "function(index:number):number -- Returns the RGB color of the specified light.")
     public Object[] getColor(Context context, Arguments args) {
-        return new Object[]{colors[checkIndex(args, 0)]};
+        return new Object[]{lights[checkIndex(args, 0)].color};
     }
 
     @Callback(doc = "function(index:number, active:boolean):boolean -- Turns the specified light on or off.")
     public Object[] setActive(Context context, Arguments args) {
         int idx = checkIndex(args, 0);
         boolean state = args.checkBoolean(1);
-        boolean changed = active[idx] != state;
-        active[idx] = state;
+        boolean changed = lights[idx].active != state;
+        lights[idx].active = state;
         if (changed) markRackDirty();
         return new Object[]{true};
     }
 
     @Callback(direct = true, doc = "function(index:number):boolean -- Returns whether the specified light is on.")
     public Object[] isActive(Context context, Arguments args) {
-        return new Object[]{active[checkIndex(args, 0)]};
+        return new Object[]{lights[checkIndex(args, 0)].active};
     }
 
     @Callback(doc = "function(colors:table):boolean -- Sets the colors of all lights from a table {[index]=color}.")
@@ -127,8 +133,8 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
             if (e.getKey() instanceof Number k && e.getValue() instanceof Number v) {
                 int i = k.intValue() - 1;
                 if (i >= 0 && i < max) {
-                    colors[i] = v.intValue() & 0xFFFFFF;
-                    active[i] = true;
+                    lights[i].color = v.intValue() & 0xFFFFFF;
+                    lights[i].active = true;
                 }
             }
         }
@@ -144,8 +150,8 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
     @Callback(doc = "function():boolean -- Turns off all lights and resets their colors.")
     public Object[] clear(Context context, Arguments args) {
         for (int i = 0; i < MAX_LIGHTS; i++) {
-            colors[i] = 0;
-            active[i] = false;
+            lights[i].color = 0;
+            lights[i].active = false;
         }
         markRackDirty();
         return new Object[]{true};
@@ -217,16 +223,16 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
             mode = clampMode(tag.getInt("mode"));
         }
         for (int i = 0; i < MAX_LIGHTS; i++) {
-            if (tag.contains("c_" + i)) colors[i] = tag.getInt("c_" + i) & 0xFFFFFF;
-            if (tag.contains("a_" + i)) active[i] = tag.getBoolean("a_" + i);
+            if (tag.contains("c_" + i)) lights[i].color = tag.getInt("c_" + i) & 0xFFFFFF;
+            if (tag.contains("a_" + i)) lights[i].active = tag.getBoolean("a_" + i);
         }
     }
 
     private void writeState(CompoundTag tag) {
         tag.putInt("mode", mode);
         for (int i = 0; i < MAX_LIGHTS; i++) {
-            tag.putInt("c_" + i, colors[i]);
-            tag.putBoolean("a_" + i, active[i]);
+            tag.putInt("c_" + i, lights[i].color);
+            tag.putBoolean("a_" + i, lights[i].active);
         }
     }
 

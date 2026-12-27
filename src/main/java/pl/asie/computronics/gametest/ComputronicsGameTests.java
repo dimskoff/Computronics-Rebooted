@@ -35,6 +35,152 @@ public class ComputronicsGameTests {
     private static final String EMPTY = "empty";
 
     @GameTest(template = EMPTY)
+    public static void laserDetectsBriefCrossingBetweenLinkScans(GameTestHelper h) {
+        BlockPos a = new BlockPos(1, 1, 2), b = new BlockPos(3, 1, 2);
+        var laser = ModBlocks.LASER_TRANSCEIVER.get().defaultBlockState();
+        h.setBlock(a, laser.setValue(BlockStateProperties.FACING, Direction.EAST));
+        h.setBlock(b, laser.setValue(BlockStateProperties.FACING, Direction.WEST));
+        var left = (pl.asie.computronics.block.entity.TileLaserTransceiver) h.getBlockEntity(a);
+        h.runAfterDelay(25, () -> {
+            h.assertTrue(Boolean.TRUE.equals(left.isConnected(null, null)[0]), "link not established");
+            var crossing = h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, a.east());
+            h.runAfterDelay(2, () -> {
+                h.assertTrue(Boolean.TRUE.equals(left.isBeamBroken(null, null)[0]), "missed a short crossing");
+                h.assertTrue(Boolean.FALSE.equals(left.isConnected(null, null)[0]), "traffic during crossing");
+                crossing.discard();
+                h.runAfterDelay(2, () -> {
+                    h.assertTrue(Boolean.TRUE.equals(left.isConnected(null, null)[0]), "beam did not recover");
+                    h.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = EMPTY)
+    public static void wirelessRegistrationFollowsTerminalToNewOwnerAndDimension(GameTestHelper h) {
+        var world = h.getLevel();
+        var nether = world.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        h.assertTrue(nether != null, "missing second dimension");
+        var first = net.neoforged.neoforge.common.util.FakePlayerFactory.get(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TerminalFirst"));
+        var next = net.neoforged.neoforge.common.util.FakePlayerFactory.get(nether,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TerminalNext"));
+        var stack = new ItemStack(ModItems.POCKET_TERMINAL.get());
+        String id = pl.asie.computronics.item.ItemPocketTerminal.getOrCreateTerminalId(stack);
+        pl.asie.computronics.item.ItemPocketTerminal.setCharge(stack, 100);
+        pl.asie.computronics.item.ItemPocketTerminal.setActive(stack, true);
+        int port = pl.asie.computronics.item.ItemPocketTerminal.getListeningPort(stack);
+        var source = new pl.asie.computronics.terminal.PocketTerminalManager.TerminalEndpoint(first, "source", stack);
+        var dest = new pl.asie.computronics.terminal.PocketTerminalManager.TerminalEndpoint(next, "dest", stack);
+        var packet = li.cil.oc.api.Network.newPacket("source", null, port, new Object[]{id, "title", "test"});
+        var custom = net.minecraft.core.component.DataComponents.CUSTOM_DATA;
+        try {
+            pl.asie.computronics.terminal.PocketTerminalManager.updateTerminal(first, id, stack);
+            li.cil.oc.api.Network.sendWirelessPacket(source, 8, packet);
+            h.assertTrue("test".equals(stack.get(custom).copyTag().getString("title")), "initial delivery failed");
+            pl.asie.computronics.terminal.PocketTerminalManager.updateTerminal(next, id, stack);
+            pl.asie.computronics.terminal.PocketTerminalManager.removeAllOf(first.getUUID());
+            var second = li.cil.oc.api.Network.newPacket("source", null, port, new Object[]{id, "title", "second"});
+            li.cil.oc.api.Network.sendWirelessPacket(dest, 8, second);
+            h.assertTrue("second".equals(stack.get(custom).copyTag().getString("title")), "lost receiver after transfer");
+            li.cil.oc.api.Network.sendWirelessPacket(source, 8, packet);
+            h.assertTrue("second".equals(stack.get(custom).copyTag().getString("title")), "old dimension still receives");
+            pl.asie.computronics.terminal.PocketTerminalManager.removeAllOf(next.getUUID());
+            li.cil.oc.api.Network.sendWirelessPacket(dest, 8, packet);
+            h.assertTrue("second".equals(stack.get(custom).copyTag().getString("title")), "logged-out receiver still registered");
+        } finally {
+            pl.asie.computronics.terminal.PocketTerminalManager.removeTerminal(id);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY)
+    public static void terminalRetainsPresetPortOnFirstActivation(GameTestHelper h) {
+        var stack = new ItemStack(ModItems.POCKET_TERMINAL.get());
+        pl.asie.computronics.item.ItemPocketTerminal.setListeningPort(stack, 65535);
+        pl.asie.computronics.item.ItemPocketTerminal.getOrCreateTerminalId(stack);
+        h.assertTrue(pl.asie.computronics.item.ItemPocketTerminal.getListeningPort(stack) == 65535, "port reset on initialization");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY)
+    public static void chatAndSpeechPreserveSupplementaryCharacters(GameTestHelper h) {
+        String name = "Я".repeat(31) + "📻";
+        h.assertTrue(pl.asie.computronics.service.ChatService.sanitizeName(name + "B").equals(name), "name split a code point");
+        String text = "А".repeat(255) + "📻";
+        h.assertTrue(pl.asie.computronics.service.ChatService.sanitizeMessage(text + "B").equals(text), "message split a code point");
+        var speech = new pl.asie.computronics.service.SpeechService.SpeechState();
+        var pos = net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(1, 1, 1)));
+        int max = pl.asie.computronics.config.ComputronicsServerConfig.SERVER.speechBoxMaxTextLength.get();
+        var reply = pl.asie.computronics.service.SpeechService.say(speech, h.getLevel(), pos, "📻".repeat(max));
+        h.assertTrue(Boolean.TRUE.equals(reply[0]) && reply.length == 1, "premature speech truncation");
+        pl.asie.computronics.service.SpeechService.stop(speech, h.getLevel(), pos);
+        h.assertTrue(!speech.isProcessing(), "stop left speech busy");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY)
+    public static void acousticSensorReceivesWorldVibration(GameTestHelper h) {
+        var pos = new BlockPos(1, 1, 1);
+        h.setBlock(pos, ModBlocks.ACOUSTIC_SENSOR.get());
+        var sensor = (pl.asie.computronics.block.entity.TileAcousticSensor) h.getBlockEntity(pos);
+        // Other GameTests produce vibrations in adjacent structures.
+        sensor.setSensitivity(null, new FakeArgs(2));
+        var origin = h.absolutePos(pos.east());
+        h.runAfterDelay(5, () -> h.getLevel().gameEvent(null,
+                net.minecraft.world.level.gameevent.GameEvent.STEP, origin));
+        h.succeedWhen(() -> {
+            var data = sensor.getLastVibration(null, null);
+            h.assertTrue(data.length == 1 && data[0] instanceof java.util.Map<?, ?> vib
+                    && "minecraft:step".equals(vib.get("event")) && Integer.valueOf(origin.getX()).equals(vib.get("x")),
+                    "step vibration missing at " + origin + ", received " + java.util.Arrays.toString(data));
+        });
+    }
+
+    @GameTest(template = EMPTY)
+    public static void weatherAndGaugeStateRoundTrip(GameTestHelper h) {
+        var pos = new BlockPos(2, 1, 2);
+        h.setBlock(pos, ModBlocks.WEATHER_STATION.get());
+        var weather = (pl.asie.computronics.block.entity.TileWeatherStation) h.getBlockEntity(pos);
+        h.assertTrue(Double.isFinite((double) weather.getTemperature(null, null)[0]), "invalid temperature");
+        h.assertTrue(weather.predictStorm(null, null)[0] instanceof java.util.Map<?, ?> map
+                && map.containsKey("isRaining"), "no forecast");
+        h.setBlock(pos, ModBlocks.ANALOG_GAUGE.get());
+        var gauge = (pl.asie.computronics.block.entity.TileAnalogGauge) h.getBlockEntity(pos);
+        gauge.setValue(null, new FakeArgs(0.75));
+        gauge.setLabel(null, new FakeArgs("🧭".repeat(33)));
+        gauge.setColor(null, new FakeArgs(0xAA123456));
+        var registry = h.getLevel().registryAccess();
+        var data = gauge.getUpdateTag(registry);
+        var other = new pl.asie.computronics.block.entity.TileAnalogGauge(gauge.getBlockPos(), gauge.getBlockState());
+        other.handleUpdateTag(data, registry);
+        h.assertTrue(other.getValue(null, null)[0].equals(0.75) && other.getGaugeColor() == 0x123456
+                && other.getGaugeLabel().equals("🧭".repeat(32)), "gauge state mismatch");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY)
+    public static void swappingMediaCancelsOngoingWrite(GameTestHelper h) {
+        var pos = new BlockPos(2, 1, 2);
+        h.setBlock(pos, ModBlocks.TAPE_DRIVE.get());
+        var drive = (TileTapeDrive) h.getBlockEntity(pos);
+        var player = h.makeMockPlayer(GameType.SURVIVAL);
+        var hand = InteractionHand.MAIN_HAND;
+        player.setItemInHand(hand, new ItemStack(ModItems.TAPE_IRON.get()));
+        drive.onInteract(player, hand);
+        String old = (String) drive.getMediaToken(null, null)[0];
+        h.assertTrue(drive.write(null, new FakeArgs(7, old))[0].equals(1), "initial write failed");
+        drive.removeTape();
+        player.setItemInHand(hand, new ItemStack(ModItems.TAPE_GOLD.get()));
+        drive.onInteract(player, hand);
+        h.assertTrue(drive.write(null, new FakeArgs(8, old))[0] == null, "overwrote a replacement tape");
+        h.assertTrue(drive.seek(null, new FakeArgs(16, old))[0] == null, "moved a replacement tape");
+        h.assertTrue(drive.getPosition(null, null)[0].equals(0), "moved head");
+        h.assertTrue(drive.read(null, new FakeArgs())[0].equals(0), "replacement is not blank");
+        h.succeed();
+    }
+
+    @GameTest(template = EMPTY)
     public static void tapeHeadAndLastByteSurvivePlaybackAndEjection(GameTestHelper h) {
         BlockPos rel = new BlockPos(2, 1, 2);
         h.setBlock(rel, ModBlocks.TAPE_DRIVE.get());

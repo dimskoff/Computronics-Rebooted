@@ -30,8 +30,19 @@ import java.util.Map;
  */
 public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountableEnvironment {
     private final EnvironmentHost host;
-    private final boolean[] switches = new boolean[4];
-    private final long[] nextSignalTick = new long[switches.length];
+    private static final int SWITCH_COUNT = 4;
+    // Server writes, OC workers may read the entire state without a lock.
+    private volatile int switchMask;
+
+    private boolean isOn(int index) {
+        return (switchMask & (1 << index)) != 0;
+    }
+
+    private void updateSwitch(int index, boolean on) {
+        switchMask = on ? switchMask | (1 << index) : switchMask & ~(1 << index);
+    }
+
+    private final long[] nextSignalTick = new long[SWITCH_COUNT];
 
     public EnvironmentRackSwitchBoard(EnvironmentHost host) {
         this.host = host;
@@ -43,13 +54,13 @@ public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountabl
 
     private int checkIndex(Arguments args) {
         int index = args.checkInteger(0);
-        if (index < 1 || index > switches.length) throw new IllegalArgumentException("index out of range");
+        if (index < 1 || index > SWITCH_COUNT) throw new IllegalArgumentException("index out of range");
         return index - 1;
     }
 
     @Callback(direct = true, doc = "function(index:number):boolean -- Returns the state of the switch (1-4).")
     public Object[] getSwitch(Context context, Arguments args) {
-        return new Object[]{switches[checkIndex(args)]};
+        return new Object[]{isOn(checkIndex(args))};
     }
 
     @Callback(direct = true, doc = "function(index:number):boolean -- Alias for getSwitch.")
@@ -61,7 +72,7 @@ public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountabl
     public Object[] setSwitch(Context context, Arguments args) {
         int index = checkIndex(args);
         boolean state = args.checkBoolean(1);
-        if (switches[index] == state) return new Object[]{false};
+        if (isOn(index) == state) return new Object[]{false};
         flip(index, state);
         return new Object[]{true};
     }
@@ -73,11 +84,11 @@ public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountabl
 
     @Callback(direct = true, doc = "function():number -- Returns the number of switches (4).")
     public Object[] getSwitchCount(Context context, Arguments args) {
-        return new Object[]{switches.length};
+        return new Object[]{SWITCH_COUNT};
     }
 
     private void flip(int index, boolean state) {
-        switches[index] = state;
+        updateSwitch(index, state);
         markRackDirty();
         if (node() == null || host == null || host.getEnvironmentLevel() == null) return;
         long now = host.getEnvironmentLevel().getGameTime();
@@ -108,25 +119,25 @@ public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountabl
     public boolean onActivate(Player player, InteractionHand hand, ItemStack stack, float hitX, float hitY) {
         if (!player.level().isClientSide()) {
             int sw = Math.max(0, Math.min(3, (int) Math.floor(hitX * 4.0f)));
-            flip(sw, !switches[sw]);
+            flip(sw, !isOn(sw));
             player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                    SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.6f, switches[sw] ? 1.0f : 0.8f);
-            player.displayClientMessage(Component.translatable(switches[sw]
+                    SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.6f, isOn(sw) ? 1.0f : 0.8f);
+            player.displayClientMessage(Component.translatable(isOn(sw)
                     ? "message.computronics.switch_board.on" : "message.computronics.switch_board.off", sw + 1), true);
         }
         return true;
     }
 
     private void writeState(CompoundTag tag) {
-        for (int i = 0; i < switches.length; i++) tag.putBoolean("switch_" + i, switches[i]);
+        for (int i = 0; i < SWITCH_COUNT; i++) tag.putBoolean("switch_" + i, isOn(i));
     }
 
     @Override
     public void loadData(DataComponentHolder holder) throws UnrecoverablePersistanceException {
         super.loadData(holder);
         CompoundTag tag = OCData.read(holder);
-        for (int i = 0; i < switches.length; i++) {
-            if (tag.contains("switch_" + i)) switches[i] = tag.getBoolean("switch_" + i);
+        for (int i = 0; i < SWITCH_COUNT; i++) {
+            if (tag.contains("switch_" + i)) updateSwitch(i, tag.getBoolean("switch_" + i));
         }
     }
 

@@ -31,6 +31,8 @@ public class TileLaserTransceiver extends TileEntityComputronics {
     private volatile TileLaserTransceiver linkedTransceiver = null;
     private volatile int distanceToLinked = -1;
     private volatile boolean beamBroken = false;
+    private AABB beam;
+    private Direction scannedFacing;
 
     // Loop protection: packets already seen (forwarded or received via the beam) during the current tick.
     // OC hop() preserves the payload array. Distinct identical transmissions
@@ -64,10 +66,11 @@ public class TileLaserTransceiver extends TileEntityComputronics {
     public void tickServer(Level level, BlockPos pos, BlockState state) {
         super.tickServer(level, pos, state);
         if (seenTick != level.getGameTime() && !seenThisTick.isEmpty()) seenThisTick.clear();
-        // stagger scans between transceivers
-        if ((level.getGameTime() + (pos.asLong() & 0xF)) % SCAN_INTERVAL == 0) {
+        // Spread the expensive block ray scans across ticks, including horizontal rows.
+        if (scannedFacing != getFacing() || Math.floorMod(level.getGameTime() + pos.hashCode(), SCAN_INTERVAL) == 0) {
             updateLaserLink(level, pos);
         }
+        checkCrossing(level, pos);
     }
 
     @Override
@@ -102,12 +105,18 @@ public class TileLaserTransceiver extends TileEntityComputronics {
             lastClear = i;
         }
 
-        // Optical tripwire: one entity query over the clear beam segment.
+        scannedFacing = dir;
+        linkedTransceiver = found;
+        distanceToLinked = blockDist;
+        beam = lastClear == 0 ? null : new AABB(pos.relative(dir)).minmax(new AABB(pos.relative(dir, lastClear)));
+    }
+
+    // Reuse the block scan, but detect short crossings and clear them on the next tick.
+    private void checkCrossing(Level level, BlockPos pos) {
         boolean broken = false;
-        if (lastClear > 0) {
-            BlockPos end = pos.relative(dir, lastClear);
-            AABB beam = new AABB(pos.relative(dir, 1)).minmax(new AABB(end));
+        if (beam != null) {
             List<Entity> entities = level.getEntities((Entity) null, beam);
+            if (beamBroken && !entities.isEmpty()) return;
             if (!entities.isEmpty()) {
                 broken = true;
                 Entity nearest = null;
@@ -125,8 +134,6 @@ public class TileLaserTransceiver extends TileEntityComputronics {
             }
         }
 
-        this.linkedTransceiver = found;
-        this.distanceToLinked = blockDist;
         this.beamBroken = broken;
     }
 

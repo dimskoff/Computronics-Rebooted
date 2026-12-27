@@ -21,12 +21,13 @@ import java.nio.charset.StandardCharsets;
 public class EnvironmentPacketSniffer extends AbstractManagedEnvironment implements RackBusConnectable {
     protected final EnvironmentHost host;
 
-    private boolean promiscuous = true;
+    private volatile boolean promiscuous = true;
     private int filterPort = 0;
     private String filterSender = null;
 
-    private long totalBytes, totalPackets;
-    private long windowBytes, windowPackets, currentBps, currentPps;
+    private volatile long totalBytes, totalPackets;
+    private long windowBytes, windowPackets;
+    private volatile long currentBps, currentPps;
     private int tickCount, signalsThisTick;
 
     public EnvironmentPacketSniffer(EnvironmentHost host) {
@@ -89,10 +90,11 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment impleme
             for (int i = 0; i < data.length; i++) {
                 if (i > 0) sb.append(", ");
                 sb.append(describe(data[i]));
-                if (sb.length() > 64) break;
+                if (sb.length() > 64 && sb.codePointCount(0, sb.length()) > 64) break;
             }
         }
-        String summary = sb.length() > 64 ? sb.substring(0, 61) + "..." : sb.toString();
+        String summary = sb.codePointCount(0, sb.length()) > 64
+                ? sb.substring(0, sb.offsetByCodePoints(0, 61)) + "..." : sb.toString();
         node().sendToReachable("computer.signal", "packet_sniffed", packet.source(), dest, packet.port(), size, summary);
     }
 

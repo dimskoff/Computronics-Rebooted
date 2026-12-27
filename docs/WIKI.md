@@ -1,6 +1,6 @@
 # Computronics: Rebooted for Minecraft 1.21.1
 
-## Reference for 2.0.0-beta.4-dev
+## Reference for 2.0.0
 
 * [English in-game manual](../src/main/resources/assets/computronics/doc/en_us/computronics/index.md)
 * [Руководство на русском](../src/main/resources/assets/computronics/doc/ru_ru/computronics/index.md)
@@ -49,6 +49,25 @@ for address in component.list("tape_drive", true) do
   print(address, drive.getState(), drive.getSpeed and "getSpeed available" or "no getSpeed")
 end
 ```
+
+### Recording and recovery
+
+With multiple drives connected, select the target by address for writing, wiping or
+changing labels. The updated utility uses `getMediaToken()` when available. It passes
+the insertion token to `seek(offset, token)` and `write(data, token)`. Removing the
+tape or reloading the drive invalidates that token. Older drives without this method
+cannot detect a fast cassette swap.
+
+A single background worker starts saving after 40 idle ticks or 600 ticks of continuous
+changes. World save, ejection and shutdown still flush outstanding changes. A large
+batch of recent writes can delay a save. The worker shares the tape's lock with readers.
+A disk error before staging is complete can still lose the latest changes on shutdown.
+
+Keep the entire `computronics/tapes` directory together. A completed write awaiting
+replacement uses `.bin.pending`. The loader retries replacement on the next access.
+A `.tmp` file may be incomplete and is never loaded automatically. If the server logs
+a final write failure, stop editing the tape and check disk space and permissions.
+Restore a consistent backup if necessary.
 
 ### Events and drivers
 

@@ -1,4 +1,11 @@
-==== 2.0.0-beta.4-dev (unreleased) ====
+==== 2.0.0 ====
+
+  * Recover staged tape writes and save idle media in the background. Retain synchronous save barriers.
+  * Add getMediaToken and optional tokens on write/seek. Require an address for tape modification with multiple drives.
+  * Track laser crossings every tick, preserve preset terminal ports and render the terminal in either hand.
+  * Preserve supplementary characters in chat and speech. Isolate speech sources by position and clear them on level unload.
+  * Reset OpenAL names when the sound engine is replaced. Fix weather temperature lookup and visibility of rack state.
+  * Add a separate client test for the packaged JAR and world reloads. Exclude GameTests from installed mods.
 
   * Back up the entire world including computronics/tapes before upgrading.
   * Restore beta.1 panel parts during migration, validate both ends of signal wires and update collision after edits.

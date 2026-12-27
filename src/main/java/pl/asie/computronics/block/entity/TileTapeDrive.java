@@ -52,6 +52,7 @@ public class TileTapeDrive extends TileEntityComputronics {
 
     private volatile ItemStack tapeStack = ItemStack.EMPTY;
     private long insertTime;
+    private String mediaToken;
     private volatile State state = State.STOPPED;
     private volatile int position;
     private volatile float speed = 1.0f;
@@ -117,6 +118,7 @@ public class TileTapeDrive extends TileEntityComputronics {
 
     private void insertTape(ItemStack stack) {
         tapeStack = stack;
+        mediaToken = java.util.UUID.randomUUID().toString();
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         position = data != null ? Math.clamp(data.copyTag().getInt(TAG_POSITION), 0, capacity()) : 0;
         insertTime = level.getGameTime();
@@ -135,6 +137,7 @@ public class TileTapeDrive extends TileEntityComputronics {
         CustomData.update(DataComponents.CUSTOM_DATA, out, tag -> tag.putInt(TAG_POSITION, pos));
         flushTape(true);
         tapeStack = ItemStack.EMPTY;
+        mediaToken = null;
         position = 0;
         insertTime = 0;
         if (level != null) playSound(ModSounds.TAPE_EJECT.get());
@@ -235,6 +238,15 @@ public class TileTapeDrive extends TileEntityComputronics {
         return new Object[]{!tapeStack.isEmpty()};
     }
 
+    @Callback(doc = "function():string -- Token valid only for this insertion. Pass it to seek/write to detect replacement.")
+    public Object[] getMediaToken(Context context, Arguments args) {
+        return new Object[]{mediaToken};
+    }
+
+    private boolean sameMedia(Arguments args) {
+        return args.count() < 2 || args.checkString(1).equals(mediaToken);
+    }
+
     @Callback(direct = true, doc = "function():boolean -- Returns true if the head is at the end of the tape.")
     public Object[] isEnd(Context context, Arguments args) {
         return new Object[]{position >= capacity()};
@@ -250,8 +262,9 @@ public class TileTapeDrive extends TileEntityComputronics {
         return new Object[]{position};
     }
 
-    @Callback(doc = "function(offset:number):number -- Seeks by the given amount of bytes (negative = backwards). Returns the amount actually moved.")
+    @Callback(doc = "function(offset:number[, token:string]):number -- Seeks by the given amount of bytes (negative = backwards). Returns the amount actually moved.")
     public Object[] seek(Context context, Arguments args) {
+        if (!sameMedia(args)) return new Object[]{null, "tape changed"};
         if (tapeStack.isEmpty()) return new Object[]{null, "no tape"};
         int offset = args.checkInteger(0);
         int target = Math.clamp((long) position + offset, 0, capacity());
@@ -283,8 +296,9 @@ public class TileTapeDrive extends TileEntityComputronics {
         return new Object[]{data};
     }
 
-    @Callback(doc = "function(data:number or string):number -- Writes a byte (number) or a string at the head position. Returns bytes written.")
+    @Callback(doc = "function(data:number or string[, token:string]):number -- Writes a byte (number) or a string at the head position. Returns bytes written.")
     public Object[] write(Context context, Arguments args) {
+        if (!sameMedia(args)) return new Object[]{null, "tape changed"};
         TapeStorage s = storage();
         if (s == null) return new Object[]{null, tapeStack.isEmpty() ? "no tape" : "tape unavailable"};
         byte[] bytes;
@@ -428,6 +442,7 @@ public class TileTapeDrive extends TileEntityComputronics {
     public void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         tapeStack = tag.contains("tape") ? ItemStack.parse(registries, tag.getCompound("tape")).orElse(ItemStack.EMPTY) : ItemStack.EMPTY;
+        mediaToken = tapeStack.isEmpty() ? null : java.util.UUID.randomUUID().toString();
         state = parseState(tag.getString("state"));
         if (capacity() == 0) state = State.STOPPED;
         position = Math.clamp(tag.getInt("position"), 0, capacity());

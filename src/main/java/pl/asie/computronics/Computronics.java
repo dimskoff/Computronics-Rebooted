@@ -42,14 +42,21 @@ public class Computronics {
 
         if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient()) {
             modEventBus.addListener(pl.asie.computronics.client.ComputronicsClient::onClientSetup);
+            modEventBus.addListener(pl.asie.computronics.client.ComputronicsClient::onSoundReload);
             modEventBus.addListener(pl.asie.computronics.client.ComputronicsClient::onRegisterRenderers);
         }
 
         // Register game event listeners
         NeoForge.EVENT_BUS.register(TileChatBox.ChatEventHandler.INSTANCE);
         NeoForge.EVENT_BUS.addListener(this::serverStarting);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) ->
+                pl.asie.computronics.tape.TapeStorage.tick());
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.LevelEvent.Save e) -> pl.asie.computronics.tape.TapeStorage.saveAll());
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent e) -> pl.asie.computronics.tape.TapeStorage.shutdown());
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStoppedEvent e) -> {
+            pl.asie.computronics.service.ChatService.clearListeners();
+            pl.asie.computronics.network.RFJammerManager.INSTANCE.clear();
+            pl.asie.computronics.tape.TapeStorage.shutdown();
+        });
         NeoForge.EVENT_BUS.addListener(this::onLeftClickBlock);
     }
 

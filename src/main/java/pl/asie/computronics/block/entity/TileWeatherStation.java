@@ -53,30 +53,7 @@ public class TileWeatherStation extends TileEntityComputronics {
     public Object[] getTemperature(Context context, Arguments args) {
         if (level == null) return result(0.0);
         Holder<Biome> biome = level.getBiome(worldPosition);
-        return result((double) positionTemperature(biome.value(), worldPosition));
-    }
-
-    private static java.lang.reflect.Method tempMethod;
-    private static boolean tempMethodFailed;
-
-    /** Biome#getTemperature(BlockPos) is private in 1.21.1; call it reflectively, fall back to an approximation. */
-    private static float positionTemperature(Biome biome, BlockPos pos) {
-        if (!tempMethodFailed) {
-            try {
-                if (tempMethod == null) {
-                    tempMethod = Biome.class.getDeclaredMethod("getTemperature", BlockPos.class);
-                    tempMethod.setAccessible(true);
-                }
-                return (Float) tempMethod.invoke(biome, pos);
-            } catch (Throwable t) {
-                tempMethodFailed = true;
-            }
-        }
-        float t = biome.getBaseTemperature();
-        if (pos.getY() > 80) {
-            t -= (pos.getY() - 80) * 0.05f / 40.0f;
-        }
-        return t;
+        return result((double) biome.value().getTemperature(worldPosition));
     }
 
     @Callback(doc = "function():boolean -- Checks if biome has precipitation.")

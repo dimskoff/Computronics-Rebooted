@@ -35,7 +35,7 @@ public class EnvironmentCardBeep extends AbstractManagedEnvironment {
         return host.getEnvironmentLevel() != null ? host.getEnvironmentLevel().getGameTime() : 0;
     }
 
-    @Callback(direct = true, doc = "function():number -- Returns the number of beeps currently playing.")
+    @Callback(doc = "function():number -- Returns the number of beeps currently playing.")
     public Object[] getBeepCount(Context context, Arguments args) {
         long t = now();
         int count = 0;
@@ -79,7 +79,7 @@ public class EnvironmentCardBeep extends AbstractManagedEnvironment {
 
         int k = 0;
         for (int slot = 0; slot < endTimes.length && k < n; slot++) {
-            if (endTimes[slot] <= t) endTimes[slot] = t + Math.max(1, Math.round(durs[k++] / 50.0));
+            if (endTimes[slot] <= t) endTimes[slot] = t + Math.max(1, (durs[k++] + 49) / 50);
         }
         PacketDistributor.sendToPlayersNear(level, null, host.xPosition(), host.yPosition(), host.zPosition(), RANGE,
                 new BeepPayload(host.xPosition(), host.yPosition(), host.zPosition(), 1.0f, RANGE, freqs, durs));

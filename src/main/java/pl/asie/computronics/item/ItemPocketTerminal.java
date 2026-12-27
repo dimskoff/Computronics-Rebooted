@@ -123,7 +123,7 @@ public class ItemPocketTerminal extends Item implements Chargeable {
     public static int getListeningPort(ItemStack stack) {
         CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
         if (customData != null && customData.contains("port")) {
-            return customData.copyTag().getInt("port");
+            return Math.clamp(customData.copyTag().getInt("port"), 1, 65535);
         }
         return defaultPort();
     }
@@ -155,11 +155,11 @@ public class ItemPocketTerminal extends Item implements Chargeable {
             final int port = defaultPort();
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
                 tag.putString("term_id", newId);
-                tag.putInt("port", port);
-                tag.putString("firmware", "Micro-Kernel v2.0");
-                tag.putInt("fg_col", 0x00FF66);
-                tag.putInt("bg_col", 0x08150A);
-                tag.putString("title", "POCKET TERMINAL");
+                if (!tag.contains("port")) tag.putInt("port", port);
+                if (!tag.contains("firmware")) tag.putString("firmware", "Micro-Kernel v2.0");
+                if (!tag.contains("fg_col")) tag.putInt("fg_col", 0x00FF66);
+                if (!tag.contains("bg_col")) tag.putInt("bg_col", 0x08150A);
+                if (!tag.contains("title")) tag.putString("title", "POCKET TERMINAL");
             });
             return newId;
         }

@@ -35,8 +35,8 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment impl
 
     protected final EnvironmentHost host;
     protected final Set<Integer> openPorts = ConcurrentHashMap.newKeySet();
-    protected String wakeMessage = null;
-    protected boolean wakeMessageFuzzy = false;
+    private record WakeSettings(String message, boolean fuzzy) {}
+    private volatile WakeSettings wakeSettings = new WakeSettings(null, false);
 
     public EnvironmentNetworkCardTier3(EnvironmentHost host) {
         this.host = host;
@@ -142,18 +142,17 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment impl
 
     @Callback(direct = true, doc = "function():string, boolean -- Gets the wake-up message and fuzzy flag.")
     public Object[] getWakeMessage(Context context, Arguments args) {
-        return new Object[]{wakeMessage, wakeMessageFuzzy};
+        WakeSettings settings = wakeSettings;
+        return new Object[]{settings.message(), settings.fuzzy()};
     }
 
     @Callback(doc = "function(message:string[, fuzzy:boolean]):string, boolean -- Sets the wake-up message (nil to disable) and returns the previous settings.")
     public Object[] setWakeMessage(Context context, Arguments args) {
-        String old = wakeMessage;
-        boolean oldFuzzy = wakeMessageFuzzy;
+        WakeSettings old = wakeSettings;
         String next = args.optAny(0, null) == null ? null : args.checkString(0);
-        wakeMessageFuzzy = args.optBoolean(1, oldFuzzy);
-        wakeMessage = next;
+        wakeSettings = new WakeSettings(next, args.optBoolean(1, old.fuzzy()));
         if (host != null) host.markChanged();
-        return new Object[]{old, oldFuzzy};
+        return new Object[]{old.message(), old.fuzzy()};
     }
 
     @Override
@@ -185,7 +184,8 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment impl
         if (openPorts.contains(packet.port())) {
             node().sendToReachable("computer.signal", modemSignal(packet.source(), packet.port(), data));
         }
-        if (matchesWake(wakeMessage, wakeMessageFuzzy, data)) wake();
+        WakeSettings settings = wakeSettings;
+        if (matchesWake(settings.message(), settings.fuzzy(), data)) wake();
     }
 
     static Object[] modemSignal(String source, int port, Object[] data) {
@@ -225,8 +225,8 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment impl
         for (int p : tag.getIntArray("openPorts")) {
             if (p >= 1 && p <= 65535 && openPorts.size() < MAX_OPEN_PORTS) openPorts.add(p);
         }
-        wakeMessage = tag.contains("wakeMessage") ? tag.getString("wakeMessage") : null;
-        wakeMessageFuzzy = tag.getBoolean("wakeMessageFuzzy");
+        wakeSettings = new WakeSettings(tag.contains("wakeMessage") ? tag.getString("wakeMessage") : null,
+                tag.getBoolean("wakeMessageFuzzy"));
     }
 
     @Override
@@ -234,9 +234,10 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment impl
         super.saveData(holder);
         OCData.write(holder, tag -> {
             tag.putIntArray("openPorts", openPorts.stream().mapToInt(Integer::intValue).toArray());
-            if (wakeMessage != null) tag.putString("wakeMessage", wakeMessage);
+            WakeSettings settings = wakeSettings;
+            if (settings.message() != null) tag.putString("wakeMessage", settings.message());
             else tag.remove("wakeMessage");
-            tag.putBoolean("wakeMessageFuzzy", wakeMessageFuzzy);
+            tag.putBoolean("wakeMessageFuzzy", settings.fuzzy());
         });
     }
 }

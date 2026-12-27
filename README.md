@@ -76,6 +76,22 @@ The last command is an optional compatibility run. Compilation uses the bundled
 Keep the development mods directory free of extra OC copies. The default and
 alternate GameTest runs use separate directories.
 
+## Testing the packaged JAR
+
+After building, run these commands from the repository root with a working graphics driver.
+The client test mod uses an isolated flat world in `scripts/client-test/run`. Its first run
+creates a panel, wire and tape. The second run reopens the world and checks their state
+after changing OC versions. Both clients exit automatically.
+
+```sh
+python scripts/check_jar.py
+./gradlew -p scripts/client-test runClient
+./gradlew -p scripts/client-test runClient -PocRuntimeJar=../opencomputers-1.9.5.jar
+```
+
+The client project resolves relative OC paths from the mod root. Back up the entire
+world before upgrading a server. See [storage and migration](docs/WIKI.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

@@ -77,7 +77,7 @@ public final class BeepSynth {
             }
             AL10.alSourcePlay(source);
             VOICES.addLast(new Voice(source, buffer, p.volume()));
-        } catch (Throwable t) {
+        } catch (RuntimeException | LinkageError t) {
             failed = true;
             Computronics.LOGGER.error("Computronics: beep synthesis failed, disabling beeps for this session", t);
             stopAll();
@@ -130,6 +130,11 @@ public final class BeepSynth {
             }
         }
         AL10.alGetError();
+    }
+
+    public static void contextReplaced() {
+        VOICES.clear();
+        failed = false;
     }
 
     public static void stopAll() {
