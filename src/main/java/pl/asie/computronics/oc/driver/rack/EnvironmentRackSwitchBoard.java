@@ -19,6 +19,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.MutableDataComponentHolder;
+import pl.asie.computronics.config.ComputronicsServerConfig;
 import pl.asie.computronics.oc.OCData;
 
 import java.util.Map;
@@ -30,6 +31,7 @@ import java.util.Map;
 public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountableEnvironment {
     private final EnvironmentHost host;
     private final boolean[] switches = new boolean[4];
+    private final long[] nextSignalTick = new long[switches.length];
 
     public EnvironmentRackSwitchBoard(EnvironmentHost host) {
         this.host = host;
@@ -77,18 +79,19 @@ public class EnvironmentRackSwitchBoard extends ComponentConnectableRackMountabl
     private void flip(int index, boolean state) {
         switches[index] = state;
         markRackDirty();
-        if (node() != null) {
-            node().sendToReachable("computer.signal", "switch_flipped", index + 1, state);
-        }
+        if (node() == null || host == null || host.getEnvironmentLevel() == null) return;
+        long now = host.getEnvironmentLevel().getGameTime();
+        if (now < nextSignalTick[index]) return;
+        nextSignalTick[index] = now + ComputronicsServerConfig.SERVER.rackSwitchBoardSignalCooldown.get();
+        node().sendToReachable("computer.signal", "switch_flipped", index + 1, state);
     }
 
     private void markRackDirty() {
         if (host instanceof Rack rack) {
             int index = rack.indexOfMountable(this);
             if (index >= 0) rack.markChanged(index);
-        } else if (host != null) {
-            host.markChanged();
         }
+        if (host != null) host.markChanged();
     }
 
     @Override

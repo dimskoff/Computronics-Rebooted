@@ -11,6 +11,11 @@ import java.util.List;
  * Port numbers are positive; inputs and outputs are separate namespaces.
  */
 public interface ISignalNode {
+    /** Server gate for connecting or driving wires. Unplugging always remains possible. */
+    default boolean isMachineEnabled() {
+        return true;
+    }
+
     /** A port picked by the player: number + direction. */
     record PortRef(int port, boolean output) {
     }

@@ -166,19 +166,22 @@ public class RackMountableRenderer {
         for (int i = 0; i < 4; i++) {
             boolean state = tag != null && tag.getBoolean("switch_" + i);
 
-            float vCenter = e.v0 + vSpan * (0.18f + i * 0.22f);
-            float h = vSpan * 0.07f;
-            float u0 = 0.65f;
-            float u1 = 0.78f;
+            // OC maps the inner 14 pixels of a rack to hitX. The four switches
+            // occupy consecutive horizontal quarters of that clickable span.
+            float center = (1.0f + (i + 0.5f) * 3.5f) / 16.0f;
+            float vCenter = e.v0 + vSpan * 0.5f;
+            float h = vSpan * 0.30f;
+            float u0 = center - 0.065f;
+            float u1 = center + 0.065f;
 
             // Switch rocker background
             drawDoubleSidedQuad(pose, vc, u0, vCenter - h, u1, vCenter + h, -0.002f, 30, 34, 40, 255);
 
             // LED indicator light (Green=ON, Red=OFF)
             if (state) {
-                drawDoubleSidedQuad(pose, vc, u0 + 0.02f, vCenter - h * 0.5f, u1 - 0.02f, vCenter + h * 0.5f, -0.004f, 32, 220, 64, 255);
+                drawDoubleSidedQuad(pose, vc, u0 + 0.02f, vCenter - h * 0.5f, u1 - 0.02f, vCenter + h * 0.5f, 0.0f, 32, 220, 64, 255);
             } else {
-                drawDoubleSidedQuad(pose, vc, u0 + 0.02f, vCenter - h * 0.5f, u1 - 0.02f, vCenter + h * 0.5f, -0.004f, 180, 32, 32, 255);
+                drawDoubleSidedQuad(pose, vc, u0 + 0.02f, vCenter - h * 0.5f, u1 - 0.02f, vCenter + h * 0.5f, 0.0f, 180, 32, 32, 255);
             }
         }
     }

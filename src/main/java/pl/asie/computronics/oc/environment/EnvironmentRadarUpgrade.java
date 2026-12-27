@@ -42,4 +42,9 @@ public class EnvironmentRadarUpgrade extends AbstractManagedEnvironment {
     public Object[] getMobs(Context context, Arguments args) {
         return scan(args, RadarService.Filter.MOBS);
     }
+
+    @Callback(doc = "function([radius:number]):table -- Returns dropped item stacks in range.")
+    public Object[] getItems(Context context, Arguments args) {
+        return scan(args, RadarService.Filter.ITEMS);
+    }
 }

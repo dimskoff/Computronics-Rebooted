@@ -1,4 +1,4 @@
-﻿--[[ basic self-destruction program
+--[[ basic self-destruction program
 Author: Vexatos
 ]]
 local component = require("component")
@@ -59,6 +59,7 @@ local function explode(fuse)
     local response
     repeat
       response = io.read()
+      if not response then return end
     until getResponse(response)
     if response:lower():sub(1, 1) ~= "y" then
       print("Explosion aborted.")
@@ -66,18 +67,17 @@ local function explode(fuse)
     end
   end
 
-  if options.s then
-    sd.start(fuse)
+  if not options.s and not term.isAvailable() then
+    io.stderr:write("No primary GPU/screen. Use -s to run silently.\n")
     return
   end
+  local seconds, reason = sd.start(fuse)
+  if not seconds or seconds < 0 then
+    io.stderr:write(tostring(reason or "Cannot start fuse") .. "\n")
+    return
+  end
+  if options.s then return end
   print("Starting fuse")
-
-  sd.start(fuse)
-
-  if not term.isAvailable() then
-    io.stderr:write("no primary gpu/screen found\nUse -s to run this program without\n")
-    return
-  end
   local gpu = component.gpu
 
   if options.t then

@@ -9,12 +9,12 @@ import li.cil.oc.api.network.Visibility;
 import li.cil.oc.api.prefab.AbstractManagedEnvironment;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import pl.asie.computronics.service.CameraRay;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -44,18 +44,35 @@ public class EnvironmentCameraUpgrade extends AbstractManagedEnvironment {
         double yaw = args.checkDouble(0);
         double pitch = args.checkDouble(1);
 
+        if (!Double.isFinite(yaw) || !Double.isFinite(pitch)) return new Object[]{null, "invalid angle"};
         Level level = host.getEnvironmentLevel();
         if (level == null) return new Object[]{-1.0};
 
-        Vec3 start = new Vec3(host.xPosition(), host.yPosition(), host.zPosition());
-        Vec3 dir = getDirectionVector(yaw, pitch);
-        Vec3 end = start.add(dir.scale(MAX_DISTANCE));
-        if (!level.isLoaded(net.minecraft.core.BlockPos.containing(end))) return new Object[]{null, "target area not loaded"};
-        // start the ray just outside the host's own block (robots would otherwise hit themselves)
-        double m = Math.max(Math.abs(dir.x), Math.max(Math.abs(dir.y), Math.abs(dir.z)));
-        Vec3 rayStart = start.add(dir.scale(0.5 / m + 1.0E-3));
+        return measure(level, getDirectionVector(yaw, pitch));
+    }
 
-        BlockHitResult hit = level.clip(new ClipContext(rayStart, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+    @Callback(doc = "function([x:number, z:number]):number -- Measures upwards with optional legacy offsets (-1 to 1).")
+    public Object[] distanceUp(Context context, Arguments args) {
+        return vertical(args, 1);
+    }
+
+    @Callback(doc = "function([x:number, z:number]):number -- Measures downwards with optional legacy offsets (-1 to 1).")
+    public Object[] distanceDown(Context context, Arguments args) {
+        return vertical(args, -1);
+    }
+
+    private Object[] vertical(Arguments args, int sign) {
+        double x = args.optDouble(0, 0), z = args.optDouble(1, 0);
+        if (!(Math.abs(x) <= 1 && Math.abs(z) <= 1)) return new Object[]{null, "offset out of bounds"};
+        Level level = host.getEnvironmentLevel();
+        return level == null ? new Object[]{-1.0} : measure(level, new Vec3(x, sign, z).normalize());
+    }
+
+    private Object[] measure(Level level, Vec3 dir) {
+        Vec3 start = new Vec3(host.xPosition(), host.yPosition(), host.zPosition());
+        Vec3 end = start.add(dir.scale(MAX_DISTANCE));
+        BlockHitResult hit = CameraRay.clip(level, BlockPos.containing(start), start, end);
+        if (hit == null) return new Object[]{null, "target area not loaded"};
         if (hit.getType() == HitResult.Type.BLOCK) {
             return new Object[]{start.distanceTo(hit.getLocation())};
         }
@@ -67,18 +84,15 @@ public class EnvironmentCameraUpgrade extends AbstractManagedEnvironment {
         double yaw = args.checkDouble(0);
         double pitch = args.checkDouble(1);
 
+        if (!Double.isFinite(yaw) || !Double.isFinite(pitch)) return new Object[]{null, "invalid angle"};
         Level level = host.getEnvironmentLevel();
         if (level == null) return new Object[]{null, "world unavailable"};
 
         Vec3 start = new Vec3(host.xPosition(), host.yPosition(), host.zPosition());
         Vec3 dir = getDirectionVector(yaw, pitch);
         Vec3 end = start.add(dir.scale(MAX_DISTANCE));
-        if (!level.isLoaded(net.minecraft.core.BlockPos.containing(end))) return new Object[]{null, "target area not loaded"};
-        // start the ray just outside the host's own block (robots would otherwise hit themselves)
-        double m = Math.max(Math.abs(dir.x), Math.max(Math.abs(dir.y), Math.abs(dir.z)));
-        Vec3 rayStart = start.add(dir.scale(0.5 / m + 1.0E-3));
-
-        BlockHitResult hit = level.clip(new ClipContext(rayStart, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+        BlockHitResult hit = CameraRay.clip(level, BlockPos.containing(start), start, end);
+        if (hit == null) return new Object[]{null, "target area not loaded"};
         if (hit.getType() == HitResult.Type.BLOCK) {
             BlockPos targetPos = hit.getBlockPos();
             BlockState targetState = level.getBlockState(targetPos);

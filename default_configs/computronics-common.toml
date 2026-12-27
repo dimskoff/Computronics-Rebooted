@@ -133,26 +133,6 @@
 	# Range: 4 ~ 128
 	tapeDriveAudioRadius = 24
 
-	# Audio streaming buffer size in milliseconds. Default: 750 ms.
-	# Range: 100 ~ 5000
-	tapeDriveBufferMs = 750
-
-	# Storage capacity of Iron Cassette Tape in minutes. Default: 4.
-	# Range: 1 ~ 60
-	tapeIronMinutes = 4
-
-	# Storage capacity of Gold Cassette Tape in minutes. Default: 8.
-	# Range: 1 ~ 120
-	tapeGoldMinutes = 8
-
-	# Storage capacity of Diamond Cassette Tape in minutes. Default: 16.
-	# Range: 1 ~ 240
-	tapeDiamondMinutes = 16
-
-	# Storage capacity of Nether Star Cassette Tape in minutes. Default: 32.
-	# Range: 1 ~ 480
-	tapeNetherStarMinutes = 32
-
 [networking]
 	# Maximum interference radius for RF Jammer in blocks. Default: 64.
 	# Range: 8 ~ 256
@@ -207,7 +187,7 @@
 	# Range: 1 ~ 65535
 	wirelessMonitorDefaultPort = 404
 
-	# Allow flashing firmware onto the monitor via Shift+Right-Click with an EEPROM in offhand.
+	# Allow copying the EEPROM display name to the monitor.
 	wirelessMonitorAllowEEPROMFlashing = true
 
 [server_rack]
@@ -219,8 +199,7 @@
 	# Range: 0.0 ~ 10.0
 	rackLightBoardEnergyPerTick = 0.05
 
-	# Crypto Co-Processor hashing speed multiplier (1.0 = standard, 2.0 = 2x faster). Default: 1.0.
-	# Range: 0.1 ~ 10.0
+	# Reserved. Currently has no effect.
 	rackCoProcessorSpeedMultiplier = 1.0
 
 	# Tick cooldown between switch_flipped signals per switch. Default: 5 ticks.

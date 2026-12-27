@@ -23,6 +23,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import pl.asie.computronics.config.ComputronicsServerConfig;
 import pl.asie.computronics.init.ModBlockEntities;
 import pl.asie.computronics.init.ModItems;
 import pl.asie.computronics.init.ModSounds;
@@ -30,12 +31,14 @@ import pl.asie.computronics.panel.PanelComponent;
 import pl.asie.computronics.panel.PanelComponentType;
 import pl.asie.computronics.panel.PanelLayout;
 import pl.asie.computronics.panel.PanelOrientation;
+import pl.asie.computronics.panel.PanelUpdateLimit;
 import pl.asie.computronics.signal.ISignalNode;
 import pl.asie.computronics.signal.SignalLink;
 import pl.asie.computronics.signal.SignalSource;
 import pl.asie.computronics.signal.Signals;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Control panel block entity.
@@ -52,14 +55,17 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     public static final int HOLD_GRACE_TICKS = 5;
 
     private final PanelLayout layout = new PanelLayout();
+    private final PanelUpdateLimit softwareUpdates = new PanelUpdateLimit();
     private final List<SignalLink> links = new ArrayList<>();
-    private final Map<Integer, SignalSource> sources = new HashMap<>();
+    private final Map<Integer, SignalSource> sources = new ConcurrentHashMap<>();
     /** last value sent on each output port, to only propagate changes */
     private final Map<Integer, Integer> sentOutputs = new HashMap<>();
     private final Map<Integer, String> holders = new HashMap<>();
     private int offset;
     private int tilt;
     private volatile boolean syncPending;
+    /** Direct OC callbacks must not read the Level from the executor thread. */
+    private volatile long serverTime;
     private PanelOrientation orientationCache;
 
     public TileControlPanel(BlockPos pos, BlockState state) {
@@ -124,7 +130,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
         int wires = unplug(c);
         if (wires > 0) drops.add(new ItemStack(ModItems.SIGNAL_WIRE.get(), wires));
         playSound(SoundEvents.ITEM_FRAME_REMOVE_ITEM, 1.1f);
-        markDirtyAndSync();
+        markSignalDirty();
         return drops;
     }
 
@@ -134,6 +140,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
         if (c.type.hasOutputPort()) n += Signals.disconnectOutput(level, getBlockPos(), c.id());
         if (c.type.hasInputPort() && Signals.disconnectInput(level, getBlockPos(), c.id())) n++;
         sentOutputs.remove(c.id());
+        holders.remove(c.id());
         return n;
     }
 
@@ -187,9 +194,14 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
 
     public void configure(PanelComponent c, int color, String label, int width, int height) {
         c.color = color & 0xFFFFFF;
-        if (c.type.hasLabel()) c.label = label;
+        if (c.type.hasLabel()) c.label = limitLabel(label);
         if (width != c.width || height != c.height) layout.resize(c, width, height);
         markDirtyAndSync();
+    }
+
+    private static String limitLabel(String label) {
+        ComputronicsServerConfig config = ComputronicsServerConfig.SERVER;
+        return PanelComponent.limitLabel(label, config.panelMaxLines.get(), config.panelMaxCharactersPerLine.get());
     }
 
     private void signal(String name, Object... args) {
@@ -217,8 +229,9 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
 
     @Override
     public void tickServer(Level level, BlockPos pos, BlockState state) {
+        serverTime = level.getGameTime();
         super.tickServer(level, pos, state);
-        long now = level.getGameTime();
+        long now = serverTime;
 
         // button releases + output propagation (only on change, full refresh every second)
         boolean refresh = now % 20 == (pos.hashCode() & 15);
@@ -236,10 +249,10 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
                     syncPending = true;
                 }
                 sentOutputs.put(c.id(), value);
-                Signals.propagate(level, this, c.id());
+                Signals.propagate(level, pos, this, c.id());
             }
         }
-        if (refresh && Signals.pruneDeadLinks(level, this)) syncPending = true;
+        if (refresh && Signals.pruneDeadLinks(level, pos, this, sources)) syncPending = true;
 
         if (syncPending) {
             syncPending = false;
@@ -324,7 +337,13 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
 
     @Override
     public void markSignalDirty() {
-        markDirtyAndSync();
+        // Disabled panels have no server ticker. A player can still recover wires and components.
+        if (!isMachineEnabled() && level != null && !level.isClientSide) {
+            setChanged();
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        } else {
+            markDirtyAndSync();
+        }
     }
 
     @Override
@@ -344,6 +363,14 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
 
     // ------------------------------------------------------------------ Lua API
 
+    private boolean allowUpdate() {
+        return softwareUpdates.tryAcquire(serverTime, ComputronicsServerConfig.SERVER.panelMaxUpdatesPerSecond.get());
+    }
+
+    private static Object[] updateLimitReached() {
+        return new Object[]{null, "panel update limit reached"};
+    }
+
     private PanelComponent component(Arguments args, int index) {
         PanelComponent c = layout.byId(args.checkInteger(index));
         if (c == null) throw new IllegalArgumentException("no such component");
@@ -357,7 +384,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
 
     @Callback(direct = true, doc = "function():table -- Returns a list of all components: {id, type, x, y, width, height, color, label, state, value, input, pressed}.")
     public Object[] getComponents(Context context, Arguments args) {
-        long t = gameTime();
+        long t = serverTime;
         List<Map<String, Object>> list = new ArrayList<>();
         for (PanelComponent c : layout.snapshot()) list.add(c.describe(t));
         return new Object[]{list};
@@ -366,7 +393,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     @Callback(direct = true, doc = "function(id:number):table -- Returns one component.")
     public Object[] getComponent(Context context, Arguments args) {
         PanelComponent c = layout.byId(args.checkInteger(0));
-        return c == null ? new Object[]{null, "no such component"} : new Object[]{c.describe(gameTime())};
+        return c == null ? new Object[]{null, "no such component"} : new Object[]{c.describe(serverTime)};
     }
 
     @Callback(direct = true, doc = "function(x:number, y:number):number -- Returns the id of the component covering grid cell (x, y), 1-based.")
@@ -378,7 +405,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     @Callback(direct = true, doc = "function(id:number):boolean -- Lamp lit / switch on / button currently pressed.")
     public Object[] getState(Context context, Arguments args) {
         PanelComponent c = component(args, 0);
-        if (c.type.isButton()) return new Object[]{gameTime() < c.pressedUntil};
+        if (c.type.isButton()) return new Object[]{serverTime < c.pressedUntil};
         if (c.type == PanelComponentType.LAMP) return new Object[]{c.lit()};
         return new Object[]{require(c, PanelComponentType.SWITCH).state};
     }
@@ -388,6 +415,7 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
         PanelComponent c = require(component(args, 0), PanelComponentType.LAMP, PanelComponentType.SWITCH);
         boolean s = args.checkBoolean(1);
         if (c.state != s) {
+            if (!allowUpdate()) return updateLimitReached();
             c.state = s;
             markDirtyAndSync();
         }
@@ -403,7 +431,11 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     public Object[] setColor(Context context, Arguments args) {
         PanelComponent c = component(args, 0);
         int color = args.checkInteger(1) & 0xFFFFFF;
+        if (!ComputronicsServerConfig.SERVER.panelAllowCustomColors.get()) {
+            return new Object[]{null, "custom panel colors are disabled"};
+        }
         if (c.color != color) {
+            if (!allowUpdate()) return updateLimitReached();
             c.color = color;
             markDirtyAndSync();
         }
@@ -421,9 +453,9 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
     public Object[] setLabel(Context context, Arguments args) {
         PanelComponent c = component(args, 0);
         if (!c.type.hasLabel()) throw new IllegalArgumentException("not supported by " + c.type.id());
-        String s = args.checkString(1).replace("§", "");
-        if (s.length() > PanelComponent.MAX_LABEL) s = s.substring(0, PanelComponent.MAX_LABEL);
+        String s = limitLabel(args.checkString(1));
         if (!s.equals(c.label)) {
+            if (!allowUpdate()) return updateLimitReached();
             c.label = s;
             markDirtyAndSync();
         }
@@ -446,8 +478,9 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
         } else {
             s = args.checkString(1);
         }
-        if (s.length() > PanelComponent.MAX_VALUE) s = s.substring(0, PanelComponent.MAX_VALUE);
+        s = PanelComponent.clip(s, PanelComponent.MAX_VALUE);
         if (!s.equals(c.value)) {
+            if (!allowUpdate()) return updateLimitReached();
             c.value = s;
             markDirtyAndSync();
         }
@@ -461,11 +494,15 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
 
     @Callback(doc = "function(id:number):boolean -- Presses a button or flips a switch as if a player did it (fires the signal).")
     public Object[] press(Context context, Arguments args) {
-        return new Object[]{activate(component(args, 0), "")};
+        PanelComponent c = component(args, 0);
+        if (!c.type.hasOutputPort()) return new Object[]{false};
+        if (!allowUpdate()) return updateLimitReached();
+        return new Object[]{activate(c, "")};
     }
 
     @Callback(direct = true, doc = "function() -- Turns off all lamps and blanks all displays.")
     public Object[] reset(Context context, Arguments args) {
+        if (!allowUpdate()) return updateLimitReached();
         for (PanelComponent c : layout.snapshot()) {
             if (c.type == PanelComponentType.LAMP) c.state = false;
             if (c.type == PanelComponentType.SEGMENT) c.value = "";
@@ -532,8 +569,8 @@ public class TileControlPanel extends TileEntityComputronics implements ISignalN
         } else if (tag.contains("elements", Tag.TAG_LIST)) {
             layout.loadLegacy(tag.getList("elements", Tag.TAG_COMPOUND));
         }
-        offset = tag.getByte("offset");
-        tilt = tag.getByte("tilt");
+        offset = Math.clamp(tag.getByte("offset"), 0, PanelOrientation.OFFSETS - 1);
+        tilt = Math.clamp(tag.getByte("tilt"), 0, PanelOrientation.TILTS.length - 1);
         orientationCache = null;
         links.clear();
         for (Tag t : tag.getList("links", Tag.TAG_COMPOUND)) links.add(SignalLink.load((CompoundTag) t));

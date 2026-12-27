@@ -11,10 +11,14 @@ continuing the original Computronics by asie and Vexatos.
 | NeoForge | 21.1.x |
 | OpenComputers: Rebooted | 1.9.4 or newer |
 
+Server tests currently cover NeoForge 21.1.248 with OpenComputers 1.9.4-5 and 1.9.5.
+See the [migration guide](docs/WIKI.md), [English manual](src/main/resources/assets/computronics/doc/en_us/computronics/index.md)
+and [руководство на русском](src/main/resources/assets/computronics/doc/ru_ru/computronics/index.md).
+
 ## Features
 
 **Blocks (OC components):** Tape Drive, Chat Box, Speech Box, Iron Note Block, Camera, Radar, Entity Detector,
-Acoustic Sensor, Weather Station, Laser Transceiver, RF Jammer, Inductive Charger, Analog Gauge, Control Panel.
+Acoustic Sensor, Weather Station, Laser Transceiver, RF Jammer, Inductive Charger, Analog Gauge, Control Panel, Signal Connector.
 
 **Cards:** Beep Card, Particle (FX) Card, Self-Destructing Card, RF Jammer Card, Tier 3 Network Card, Packet Sniffer.
 
@@ -28,12 +32,12 @@ Every block and item has a page in the in-game OpenComputers manual (English and
 
 ## Tapes
 
-| Tape | Size | Length (DFPWM, 32 kHz) |
+| Tape | Size | Length (DFPWM, 32,768 Hz) |
 |---|---|---|
-| Iron | 1 MB | 4:16 |
-| Gold | 2 MB | 8:32 |
-| Diamond | 4 MB | 17:04 |
-| Nether Star | 16 MB | 68:16 |
+| Iron | 1 MiB | 4:16 |
+| Gold | 2 MiB | 8:32 |
+| Diamond | 4 MiB | 17:04 |
+| Nether Star | 16 MiB | 68:16 |
 
 Audio is stored as DFPWM at 32768 Hz (4096 bytes per second). Convert any audio file with ffmpeg:
 
@@ -42,21 +46,35 @@ ffmpeg -i in.mp3 -ac 1 -ar 32768 -f dfpwm out.dfpwm
 ```
 
 Copy the file to the computer (e.g. via `wget` with an Internet Card or by placing it in the save's OC disk folder),
-then use the `tape` program from the Computronics loot disk:
+then use the `tape` program from the yellow Computronics tape floppy.
 
 ```
-tape write out.dfpwm      -- write file to the inserted tape
-tape label "My Song"      -- name the tape
-tape play / tape stop / tape rewind
+tape write out.dfpwm
+tape label "My Song"
+tape play
+tape stop
+tape rewind
 ```
+
+OpenComputers 1.9.5 also registers a `tape_drive`. Check the address before writing.
+Use `tape --address=<address> play` or `component.proxy(address)`. In the tested versions
+the Computronics drive exposes `getSpeed()` and uses 32,768 Hz. The native OC drive uses
+48,000 Hz and a different tape format.
 
 ## Building
 
-```
-./gradlew build
+Use JDK 21, the Gradle wrapper and Python 3.11+ for the resource check.
+
+```sh
+python scripts/check_resources.py
+./gradlew clean build runGameTestServer
+./gradlew test runGameTestServer -PocRuntimeJar=/path/to/opencomputers-1.9.5.jar
 ```
 
-`libs/opencomputers-1.9.4-5.jar` is required to compile and is loaded automatically by `./gradlew runClient`.
+The last command is an optional compatibility run. Compilation uses the bundled
+`libs/opencomputers-1.9.4-5.jar`. Gradle adds one OC runtime automatically.
+Keep the development mods directory free of extra OC copies. The default and
+alternate GameTest runs use separate directories.
 
 ## License
 

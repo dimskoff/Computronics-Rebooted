@@ -16,18 +16,21 @@ public final class PanelComponent {
     public final PanelComponentType type;
     public final int x;
     public final int y;
-    public int width;
-    public int height;
-    public int color;
-    public String label = "";
+    // Components are shared with direct OpenComputers callbacks after the layout lock is released.
+    public volatile int width;
+    public volatile int height;
+    public volatile int color;
+    public volatile String label = "";
+    /** A beta.1 display that could not expand into the new two-cell-per-digit footprint. */
+    volatile int compactDigits;
     /** lamp lit / switch on */
-    public boolean state;
+    public volatile boolean state;
     /** seven-segment text */
-    public String value = "";
+    public volatile String value = "";
     /** value arriving on the input port (lamps, displays) from a wire */
-    public int input;
+    public volatile int input;
     /** game time until which a button is drawn pressed */
-    public long pressedUntil;
+    public volatile long pressedUntil;
 
     public PanelComponent(PanelComponentType type, int x, int y, int width, int height) {
         this.type = type;
@@ -58,7 +61,8 @@ public final class PanelComponent {
     }
 
     public int digits() {
-        return Math.max(1, width / 2);
+        int compact = compactDigits;
+        return compact > 0 ? compact : Math.max(1, width / 2);
     }
 
     public CompoundTag save() {
@@ -68,6 +72,7 @@ public final class PanelComponent {
         t.putByte("y", (byte) y);
         t.putByte("w", (byte) width);
         t.putByte("h", (byte) height);
+        if (compactDigits > 0) t.putByte("compactDigits", (byte) compactDigits);
         t.putInt("color", color);
         if (!label.isEmpty()) t.putString("label", label);
         if (state) t.putBoolean("state", true);
@@ -83,6 +88,7 @@ public final class PanelComponent {
         PanelComponent c = new PanelComponent(type, t.getByte("x"), t.getByte("y"),
                 Math.max(1, t.getByte("w")), Math.max(1, t.getByte("h")));
         c.color = t.getInt("color") & 0xFFFFFF;
+        if (type == PanelComponentType.SEGMENT) c.compactDigits = Math.clamp(t.getByte("compactDigits"), 0, 4);
         c.label = clip(t.getString("label"), MAX_LABEL);
         c.state = t.getBoolean("state");
         c.value = clip(t.getString("value"), MAX_VALUE);
@@ -112,10 +118,23 @@ public final class PanelComponent {
         return m;
     }
 
-    static String clip(String s, int max) {
+    public static String clip(String s, int max) {
         if (s == null) return "";
         // strip formatting codes so labels can't fake colored chat-like text
         s = s.replace("§", "");
-        return s.length() > max ? s.substring(0, max) : s;
+        if (s.length() <= max) return s;
+        if (max > 0 && Character.isHighSurrogate(s.charAt(max - 1))) max--;
+        return s.substring(0, max);
+    }
+
+    /** Apply identical line and total limits to labels entered in the GUI or via OpenComputers. */
+    public static String limitLabel(String label, int maxLines, int maxColumns) {
+        String[] lines = label.replace("\r\n", "\n").replace('\r', '\n').split("\n", maxLines + 1);
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < Math.min(lines.length, maxLines); i++) {
+            if (i > 0) result.append('\n');
+            result.append(clip(lines[i], maxColumns));
+        }
+        return clip(result.toString(), MAX_LABEL);
     }
 }

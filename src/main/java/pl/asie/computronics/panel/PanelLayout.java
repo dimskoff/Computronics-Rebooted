@@ -43,7 +43,7 @@ public final class PanelLayout {
 
     /** True if a w*h rectangle at (x,y) is inside the grid and free (ignoring {@code except}). */
     public synchronized boolean fits(int x, int y, int w, int h, PanelComponent except) {
-        if (w < 1 || h < 1 || x < 0 || y < 0 || x + w > GRID || y + h > GRID) return false;
+        if (w < 1 || h < 1 || x < 0 || y < 0 || x > GRID - w || y > GRID - h) return false;
         for (PanelComponent c : components) {
             if (c == except) continue;
             if (x < c.x + c.width && c.x < x + w && y < c.y + c.height && c.y < y + h) return false;
@@ -71,10 +71,11 @@ public final class PanelLayout {
     }
 
     public synchronized boolean resize(PanelComponent c, int w, int h) {
-        if (w > c.type.maxWidth || h > c.type.maxHeight) return false;
+        if (!components.contains(c) || w > c.type.maxWidth || h > c.type.maxHeight) return false;
         if (!fits(c.x, c.y, w, h, c)) return false;
         c.width = w;
         c.height = h;
+        c.compactDigits = 0;
         return true;
     }
 
@@ -111,14 +112,12 @@ public final class PanelLayout {
             int x = slot % GRID, y = slot / GRID;
             int w = Math.max(1, t.contains("sizeX") ? t.getInt("sizeX") : t.getInt("size"));
             int h = Math.max(1, t.contains("sizeY") ? t.getInt("sizeY") : t.getInt("size"));
-            if (type == PanelComponentType.SEGMENT) {
-                w = Math.min(8, w * 2);
-                h = 3;
-            }
+            if (type == PanelComponentType.SEGMENT && !t.contains("sizeY")) h = 1;
             w = Math.min(w, type.maxWidth);
             h = Math.min(h, type.maxHeight);
             if (!fits(x, y, w, h, null)) continue;
             PanelComponent c = new PanelComponent(type, x, y, w, h);
+            if (type == PanelComponentType.SEGMENT) c.compactDigits = Math.min(4, w);
             c.color = t.getInt("color") & 0xFFFFFF;
             c.label = PanelComponent.clip(t.getString("label"), PanelComponent.MAX_LABEL);
             c.state = t.getBoolean("active");
@@ -126,6 +125,11 @@ public final class PanelLayout {
                 c.value = PanelComponent.clip(t.getString("displayValue"), PanelComponent.MAX_VALUE);
             }
             components.add(c);
+        }
+        // Reserve all original cells before expanding any display. When a neighbour or the
+        // edge blocks expansion, keep the old compact display at the same Lua address.
+        for (PanelComponent c : components) {
+            if (c.type == PanelComponentType.SEGMENT) resize(c, c.compactDigits * 2, 3);
         }
     }
 }

@@ -11,7 +11,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import pl.asie.computronics.config.ComputronicsServerConfig;
 import pl.asie.computronics.init.ModBlockEntities;
 import pl.asie.computronics.network.IRFJammer;
 import pl.asie.computronics.network.RFJammerManager;
@@ -47,7 +46,7 @@ public class TileRFJammer extends TileEntityComputronics implements IRFJammer {
     @Override
     public void onLoad() {
         super.onLoad();
-        if (level != null && !level.isClientSide) {
+        if (isMachineEnabled() && level != null && !level.isClientSide) {
             RFJammerManager.INSTANCE.register(this);
         }
     }
@@ -66,13 +65,7 @@ public class TileRFJammer extends TileEntityComputronics implements IRFJammer {
 
     /** Energy drawn per tick: rfJammerEnergyPerSecond / 20, scaled by power (power 10 = 1x). */
     private double energyPerTick() {
-        double perSecond;
-        try {
-            perSecond = ComputronicsServerConfig.SERVER.rfJammerEnergyPerSecond.get();
-        } catch (Exception e) {
-            perSecond = 20.0;
-        }
-        return perSecond / 20.0 * (power / 10.0);
+        return RFJammerManager.energyPerTick(power);
     }
 
     @Override
@@ -130,8 +123,7 @@ public class TileRFJammer extends TileEntityComputronics implements IRFJammer {
 
     @Callback(doc = "function(power:number):number -- Sets the transmitter power (1.0 to 100.0).")
     public Object[] setPower(Context context, Arguments args) {
-        double val = args.checkDouble(0);
-        this.power = Double.isNaN(val) ? 10.0 : Math.max(1.0, Math.min(val, 100.0));
+        this.power = RFJammerManager.clampPower(args.checkDouble(0));
         setChanged();
         return result(this.power);
     }
@@ -170,8 +162,9 @@ public class TileRFJammer extends TileEntityComputronics implements IRFJammer {
     @Override
     public void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        this.frequency = tag.getInt("frequency");
-        this.power = tag.contains("power") ? Math.max(1.0, Math.min(tag.getDouble("power"), 100.0)) : 10.0;
+        this.frequency = Math.max(0, tag.getInt("frequency"));
+        this.power = tag.contains("power") ? RFJammerManager.clampPower(tag.getDouble("power")) : 10.0;
         this.enabled = tag.getBoolean("enabled");
+        this.powered = false;
     }
 }

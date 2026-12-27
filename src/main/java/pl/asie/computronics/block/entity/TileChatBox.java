@@ -32,7 +32,7 @@ public class TileChatBox extends TileEntityComputronics implements ChatService.L
     @Override
     public void onLoad() {
         super.onLoad();
-        if (level != null && !level.isClientSide) {
+        if (isMachineEnabled() && level != null && !level.isClientSide) {
             ChatService.addListener(this);
         }
     }

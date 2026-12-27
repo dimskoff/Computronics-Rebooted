@@ -1,11 +1,10 @@
 # Particle FX Card
 
-Expansion card that emits programmable modern particle effects around host.
+Use `particle.spawn(name, x, y, z[, speed])` for a particle with random motion or `particle.spawn(name, x, y, z, vx, vy, vz)` for a velocity vector.
 
-## Component Name
-`particle_fx`
+Offsets are relative to the host, up to 16 blocks away. Only simple particle types that need no additional data are supported. Each velocity component is limited to ±5.
 
-## Methods
-* `spawn(type: string, [count: number], [offsetX: number, offsetY: number, offsetZ: number], [speed: number]): boolean` - Emits particles.
-* `getTypes(): table` - Returns list of all supported particle types.
-* `getParticleLimit(): number` - Maximum particles per tick (100).
+```lua
+local fx = require("component").particle
+print(fx.spawn("minecraft:flame", 0, 1, 0, 0, 0.05, 0))
+```

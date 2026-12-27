@@ -1,27 +1,7 @@
 # Entity Detector
 
-High-precision directional entity and player scanner with configurable detection cone.
+The `entity_detector` scans a rectangular area in front of the block. The default limit is 16 blocks. Automatic detection checks every 10 ticks by default and reports new arrivals via `entity_detected(address, name, uuid, distance, isPlayer)`. Exact relative coordinates can be disabled.
 
-## Component Name
-`entity_detector`
-
-## Methods
-
-* `getFacing(): string`
-  Returns facing direction (`north`, `south`, `west`, `east`).
-* `getRange(): number`
-  Returns scanning range.
-* `setRange(range: number): number`
-  Sets scanning range (1 to 32 blocks).
-* `count([range: number]): number`
-  Counts all entities in front of detector.
-* `getPlayerCount([range: number]): number`
-  Counts players in detection cone.
-* `isPlayerInRange([range: number]): boolean`
-  Returns true if any player is in range.
-* `scan([range: number]): table`
-  Returns array of entity tables (`name`, `uuid`, `type`, `distance`, `x`, `y`, `z`, `isPlayer`, `health`, `maxHealth`, `armor`, `mainHand`).
-* `setSignalEnabled(enabled: boolean): boolean`
-  Enables or disables automatic signal emission when entities enter zone.
-* `isSignalEnabled(): boolean`
-  Checks if signal emission is active.
+- `getFacing()`, `getRange()`, `setRange(range)`
+- `count([range])`, `getPlayerCount([range])`, `isPlayerInRange([range])`, `scan([range])`
+- `isSignalEnabled()`, `setSignalEnabled(boolean)`

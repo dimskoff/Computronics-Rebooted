@@ -7,6 +7,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import pl.asie.computronics.Computronics;
+import pl.asie.computronics.config.ComputronicsClientConfig;
 import pl.asie.computronics.network.AudioStreamPayload;
 
 import java.util.HashMap;
@@ -52,7 +53,8 @@ public final class ClientAudioManager {
     }
 
     private static float categoryVolume() {
-        return Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.RECORDS);
+        return Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.RECORDS)
+                * ComputronicsClientConfig.CLIENT.tapeDriveMasterVolume.get().floatValue();
     }
 
     @SubscribeEvent
@@ -72,6 +74,12 @@ public final class ClientAudioManager {
                 it.remove();
             }
         }
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
+        // BlockPos keys are relative to one dimension. Clear streams before the next level arrives.
+        if (event.getLevel().isClientSide()) stopAll();
     }
 
     @SubscribeEvent

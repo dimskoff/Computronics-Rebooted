@@ -80,7 +80,7 @@ public class TileAcousticSensor extends TileEntityComputronics implements GameEv
 
     @Callback(direct = true, doc = "function():number -- Gets sensor sensitivity/range.")
     public Object[] getSensitivity(Context context, Arguments args) {
-        return result(sensitivity);
+        return result(Math.min(sensitivity, maxRadius()));
     }
 
     @Callback(doc = "function(range:number):number -- Sets sensor sensitivity/range (1 to the configured maximum).")
@@ -131,7 +131,7 @@ public class TileAcousticSensor extends TileEntityComputronics implements GameEv
             if (playersOnly() && !(context.sourceEntity() instanceof net.minecraft.world.entity.player.Player)) {
                 return false;
             }
-            return true;
+            return isMachineEnabled();
         }
 
         @Override

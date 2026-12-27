@@ -1,48 +1,48 @@
-# Computronics: Перезагрузка
+# Computronics: Rebooted
 
-Добро пожаловать в **Computronics: Rebooted** — масштабный аддон для **OpenComputers** на версии Minecraft 1.21.1 / NeoForge. Мод расширяет возможности компьютеров промышленными накопителями на магнитных лентах, продвинутыми сетевыми контроллерами, датчиками окружающей среды, сканерами, модулями робототехники, модульными панелями управления и платами для серверных стоек.
+## Блоки
 
-## Блоки и компоненты
+- [Акустический скалк-сенсор](block/acoustic_sensor.md)
+- [Аналоговый стрелочный индикатор](block/analog_gauge.md)
+- [Камера](block/camera.md)
+- [Чат-бокс](block/chat_box.md)
+- [Сигнальный коннектор](block/connector.md)
+- [Модульная панель управления](block/control_panel.md)
+- [Детектор сущностей](block/entity_detector.md)
+- [Индукционная зарядная панель](block/inductive_charger.md)
+- [Железный нотный блок](block/iron_noteblock.md)
+- [Лазерный приёмопередатчик](block/laser_transceiver.md)
+- [Радар](block/radar.md)
+- [Глушилка радиосигналов (RF Jammer)](block/rf_jammer.md)
+- [Голосовой блок (Speech Box)](block/speech_box.md)
+- [Магнитофон (Tape Drive)](block/tape_drive.md)
+- [Метеостанция](block/weather_station.md)
 
-- [Ленточный накопитель (Tape Drive)](block/tape_drive.md): Запись, чтение и воспроизведение магнитных кассет с поддержкой перемотки.
-- [Чат-бокс (Chat Box)](block/chat_box.md): Отправка сообщений в общий игровой чат или личных сообщений игрокам.
-- [Синтезатор речи (Speech Box)](block/speech_box.md): Вокальный синтезатор текста в голосовую речь.
-- [Радар (Radar)](block/radar.md): Активное 3D-сканирование игроков и мобов в заданном радиусе.
-- [Камера (Camera)](block/camera.md): Оптический дальномер и лучевой спектрометр твёрдости и освещённости блоков.
-- [Акустический датчик (Acoustic Sensor)](block/acoustic_sensor.md): Сенсор вибраций и звуков на основе скалк-механик Minecraft.
-- [RF-глушилка (RF Jammer)](block/rf_jammer.md): Генератор помех для искажения и глушения беспроводного радиосигнала на частотах.
-- [Метеостанция (Weather Station)](block/weather_station.md): Точные метеорологические наблюдения, уровень осадков, гроз и прогнозирование погоды.
-- [Индукционная зарядка (Inductive Charger)](block/inductive_charger.md): Беспроводная зарядная платформа для парящих дронов и роботов.
-- [Лазерный трансивер (Laser Transceiver)](block/laser_transceiver.md): Оптический мост до 64 блоков с детекцией пересечения луча.
-- [Аналоговый манометр/индикатор (Analog Gauge)](block/analog_gauge.md): Программируемая физическая стрелочная шкала для приборных панелей.
-- [Модульная панель управления (Modular Control Panel)](block/control_panel.md): Физическая панель 8x8 для размещения светодиодов и кнопок.
-- [Детектор сущностей (Entity Detector)](block/entity_detector.md): Датчик присутствия живых существ и замера расстояния до них.
-- [Железный нотный блок (Iron Note Block)](block/iron_noteblock.md): Полифонический MIDI-синтезатор музыкальных инструментов.
+## Предметы и улучшения
 
-## Элементы панелей управления и портативные устройства
-
-- [Миниатюрная индикаторная лампа](item/mini_lamp.md): Компактный 24-битный RGB-светодиод для панелей и стен.
-- [Тактильная микро-кнопка](item/mini_button.md): Физическая кнопка с отправкой событий нажатия в сеть.
-- [Беспроводной VRAM-пейджер](item/pocket_terminal.md): Портативный приёмник текстово-графической телеметрии с прошивкой из EEPROM.
-
-## Платы для серверных стоек (Server Rack Boards)
-
-- [Светодиодная плата (Light Board)](item/rack_board_light.md): 4 RGB-индикатора состояния со встроенными режимами анимации.
-- [Плата переключателей (Switch Board)](item/rack_board_switch.md): 4 тумблера, интерактивно переключаемых прямо на лицевой панели стойки.
-- [Плата самоуничтожения (Detonator Board)](item/rack_board_boom.md): Экстренный направленный подрыв стойки с таймером.
-- [Конденсаторная плата (Capacitor Board)](item/rack_board_capacitor.md): Резервный буфер питания ИБП ёмкостью 50 000 EU.
-- [Криптосопроцессор (Crypto Co-Processor)](item/rack_board_co_processor.md): Аппаратный ASIC-чип для ускорения MD5, SHA-256, CRC32 и AES-128.
-
-## Платы расширения и апгрейды
-
-- [Сетевая карта 3 уровня (NIC Tier 3)](item/network_card_3.md): Пакеты Jumbo Frames до 64 КБ, 64 открытых порта и аппаратный спуфинг адреса отправителя.
-- [Сниффер пакетов (Packet Sniffer)](item/packet_sniffer.md): Плата зеркалирования сетевого трафика (TAP), замера PPS и битрейта (BPS).
-- [Карта глушилки радиосигналов (RF Jammer Card)](item/rf_jammer_card.md): Мобильная плата постановки радиоэлектронных помех для планшетов, роботов и компьютеров.
-- [Карта самоуничтожения (Self-Destruct Card)](item/card_boom.md): Таймерный или мгновенный подрыв системного блока.
-- [Карта генератора тонов (Beep Card)](item/card_beep.md): Программируемый звуковой генератор тонов.
-- [Лебёдка для дрона (Drone Winch Upgrade)](item/winch_upgrade.md): Выдвижной трос с захватом для перемещения предметов и сущностей.
-- [Речевой апгрейд (Speech Upgrade)](item/speech_upgrade.md): Синтез речи для дронов и роботов.
-- [Магнитные кассеты (Magnetic Tapes)](item/tape.md): Носители информации ёмкостью от 128 КБ до 1 МБ.
-- [Чат-апгрейд (Chat Upgrade)](item/chat_upgrade.md): Позволяет роботам и дронам говорить в чат.
-- [Радар-апгрейд (Radar Upgrade)](item/radar_upgrade.md): Модуль сканирования сущностей для роботов и дронов.
-- [Камера-апгрейд (Camera Upgrade)](item/camera_upgrade.md): Оптический дальномер для роботов и дронов.
+- [Улучшение 'Камера'](item/camera_upgrade.md)
+- [Звуковая карта (Beep)](item/card_beep.md)
+- [Карта самоуничтожения](item/card_boom.md)
+- [Карта визуальных эффектов (FX)](item/card_fx.md)
+- [Улучшение 'Чат'](item/chat_upgrade.md)
+- [Удерживаемая кнопка](item/hold_button.md)
+- [Тактильная кнопка управления](item/mini_button.md)
+- [Миниатюрная индикаторная лампа](item/mini_lamp.md)
+- [Сетевая карта 3-го уровня](item/network_card_3.md)
+- [Пакетный сниффер](item/packet_sniffer.md)
+- [Текстовая надпись для панели](item/panel_text.md)
+- [Беспроводной монитор](item/pocket_terminal.md)
+- [Плата самоуничтожения стойки (Boom Board)](item/rack_board_boom.md)
+- [Плата конденсатора стойки (Capacitor Board)](item/rack_board_capacitor.md)
+- [Криптосопроцессор стойки (Crypto Co-Processor)](item/rack_board_co_processor.md)
+- [Световая плата стойки (Light Board)](item/rack_board_light.md)
+- [Плата переключателей стойки (Switch Board)](item/rack_board_switch.md)
+- [Улучшение 'Радар'](item/radar_upgrade.md)
+- [Карта глушилки радиосигналов](item/rf_jammer_card.md)
+- [Монтажная отвёртка](item/screwdriver.md)
+- [7-Сегментный цифровой индикатор](item/seven_segment.md)
+- [Сигнальный провод](item/signal_wire.md)
+- [Улучшение 'Синтез речи'](item/speech_upgrade.md)
+- [Магнитные кассеты (Magnetic Tapes)](item/tape.md)
+- [Тумблер переключатель для панели](item/toggle_switch.md)
+- [Улучшение 'Лебёдка дрона'](item/winch_upgrade.md)

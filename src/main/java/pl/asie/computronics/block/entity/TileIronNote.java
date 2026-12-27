@@ -7,8 +7,6 @@ import li.cil.oc.api.machine.Context;
 import li.cil.oc.api.network.Visibility;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -17,10 +15,12 @@ import pl.asie.computronics.init.ModBlockEntities;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Locale;
 
 public class TileIronNote extends TileEntityComputronics {
     private static final Map<String, Holder<SoundEvent>> INSTRUMENTS = new HashMap<>();
-    private static final Holder<SoundEvent>[] INSTRUMENT_INDEX = new Holder[]{
+    private static final List<Holder<SoundEvent>> INSTRUMENT_INDEX = List.of(
             SoundEvents.NOTE_BLOCK_HARP,           // 0
             SoundEvents.NOTE_BLOCK_BASEDRUM,       // 1
             SoundEvents.NOTE_BLOCK_SNARE,          // 2
@@ -37,7 +37,7 @@ public class TileIronNote extends TileEntityComputronics {
             SoundEvents.NOTE_BLOCK_BIT,            // 13
             SoundEvents.NOTE_BLOCK_BANJO,          // 14
             SoundEvents.NOTE_BLOCK_PLING           // 15
-    };
+    );
 
     static {
         INSTRUMENTS.put("harp", SoundEvents.NOTE_BLOCK_HARP);
@@ -74,14 +74,16 @@ public class TileIronNote extends TileEntityComputronics {
         int note = 0;
         float volume = 1.0f;
 
-        if (args.count() >= 2 && !args.isDouble(0)) {
+        // OC considers every number a double, including integer instrument IDs.
+        // For two numbers keep (note, volume) when the second value is in [0,1].
+        if (args.count() >= 3 || (args.count() == 2 && (args.isString(0) || args.checkDouble(1) > 1))) {
             // Case: playNote(instrument, note [, volume])
             if (args.isString(0)) {
-                String inst = args.checkString(0).toLowerCase();
+                String inst = args.checkString(0).toLowerCase(Locale.ROOT);
                 sound = INSTRUMENTS.getOrDefault(inst, SoundEvents.NOTE_BLOCK_HARP);
             } else if (args.isInteger(0)) {
-                int idx = Math.floorMod(args.checkInteger(0), INSTRUMENT_INDEX.length);
-                sound = INSTRUMENT_INDEX[idx];
+                int idx = Math.floorMod(args.checkInteger(0), INSTRUMENT_INDEX.size());
+                sound = INSTRUMENT_INDEX.get(idx);
             }
             note = args.checkInteger(1);
             if (args.count() >= 3) {
@@ -96,19 +98,13 @@ public class TileIronNote extends TileEntityComputronics {
             note = args.checkInteger(0);
         }
 
+        if (args.count() == 0 || !Float.isFinite(volume)) return result(false, "invalid note or volume");
         note = Math.max(0, Math.min(note, 24));
         float pitch = (float) Math.pow(2.0, (double) (note - 12) / 12.0);
 
         level.playSound(null, worldPosition, sound.value(), SoundSource.RECORDS, volume * 3.0f, pitch);
 
-        if (level instanceof ServerLevel sl) {
-            sl.sendParticles(ParticleTypes.NOTE,
-                    worldPosition.getX() + 0.5,
-                    worldPosition.getY() + 1.2,
-                    worldPosition.getZ() + 0.5,
-                    1,
-                    (double) note / 24.0, 0.0, 0.0, 1.0);
-        }
+        level.blockEvent(worldPosition, getBlockState().getBlock(), 0, note);
 
         return new Object[]{true};
     }

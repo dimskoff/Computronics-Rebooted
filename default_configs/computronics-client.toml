@@ -29,8 +29,7 @@
 	# Range: 0.0 ~ 1.0
 	tapeDriveMasterVolume = 1.0
 
-	# Client master volume multiplier for Speech Box robotic voices (0.0 to 2.0).
-	# Range: 0.0 ~ 2.0
+	# Set to 0 to mute. Positive values use system volume.
 	speechBoxVolumeMultiplier = 1.0
 
 	# Spawn custom metal chime note particles around Iron Note Block when triggered.

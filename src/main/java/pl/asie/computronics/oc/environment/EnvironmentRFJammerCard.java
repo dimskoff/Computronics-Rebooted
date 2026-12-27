@@ -1,6 +1,7 @@
 package pl.asie.computronics.oc.environment;
 
 import li.cil.oc.api.Network;
+import li.cil.oc.api.UnrecoverablePersistanceException;
 import li.cil.oc.api.machine.Arguments;
 import li.cil.oc.api.machine.Callback;
 import li.cil.oc.api.machine.Context;
@@ -10,8 +11,11 @@ import li.cil.oc.api.network.Node;
 import li.cil.oc.api.network.Visibility;
 import li.cil.oc.api.prefab.AbstractManagedEnvironment;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponentHolder;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
-import pl.asie.computronics.config.ComputronicsServerConfig;
+import net.neoforged.neoforge.common.MutableDataComponentHolder;
+import pl.asie.computronics.oc.OCData;
 import pl.asie.computronics.network.IRFJammer;
 import pl.asie.computronics.network.RFJammerManager;
 
@@ -37,13 +41,7 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
     }
 
     private double energyPerTick() {
-        double perSecond;
-        try {
-            perSecond = ComputronicsServerConfig.SERVER.rfJammerEnergyPerSecond.get();
-        } catch (Exception e) {
-            perSecond = 20.0;
-        }
-        return perSecond / 20.0 * (power / 10.0);
+        return RFJammerManager.energyPerTick(power);
     }
 
     @Override
@@ -54,13 +52,12 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
     @Override
     public void update() {
         super.update();
-        if (host != null) {
-            cachedPos = BlockPos.containing(host.xPosition(), host.yPosition(), host.zPosition());
-        }
-        if (!enabled) {
+        Level world = getJammerLevel();
+        if (!enabled || world == null || world.isClientSide()) {
             powered = false;
             return;
         }
+        cachedPos = BlockPos.containing(host.xPosition(), host.yPosition(), host.zPosition());
         double cost = energyPerTick();
         Connector c = connector();
         if (cost <= 0) {
@@ -73,7 +70,7 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
     @Override
     public void onConnect(Node node) {
         super.onConnect(node);
-        if (node == this.node()) {
+        if (node != null && node == this.node()) {
             RFJammerManager.INSTANCE.register(this);
         }
     }
@@ -82,10 +79,31 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
     public void onDisconnect(Node node) {
         super.onDisconnect(node);
         if (node == this.node()) {
-            enabled = false;
             powered = false;
+            cachedPos = null;
             RFJammerManager.INSTANCE.unregister(this);
         }
+    }
+
+    @Override
+    public void loadData(DataComponentHolder holder) throws UnrecoverablePersistanceException {
+        super.loadData(holder);
+        CompoundTag tag = OCData.read(holder);
+        frequency = Math.max(0, tag.getInt("jammerFrequency"));
+        power = tag.contains("jammerPower") ? RFJammerManager.clampPower(tag.getDouble("jammerPower")) : 10.0;
+        enabled = tag.getBoolean("jammerEnabled");
+        powered = false;
+        cachedPos = null;
+    }
+
+    @Override
+    public void saveData(MutableDataComponentHolder holder) {
+        super.saveData(holder);
+        OCData.write(holder, tag -> {
+            tag.putInt("jammerFrequency", frequency);
+            tag.putDouble("jammerPower", power);
+            tag.putBoolean("jammerEnabled", enabled);
+        });
     }
 
     @Override
@@ -121,6 +139,7 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
     @Callback(doc = "function(frequency:number):number -- Sets jammed frequency (0 = broad spectrum).")
     public Object[] setFrequency(Context context, Arguments args) {
         this.frequency = Math.max(0, args.checkInteger(0));
+        if (host != null) host.markChanged();
         return new Object[]{frequency};
     }
 
@@ -131,8 +150,8 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
 
     @Callback(doc = "function(power:number):number -- Sets transmitter power (1.0 - 100.0).")
     public Object[] setPower(Context context, Arguments args) {
-        double val = args.checkDouble(0);
-        this.power = Double.isNaN(val) ? 10.0 : Math.max(1.0, Math.min(val, 100.0));
+        this.power = RFJammerManager.clampPower(args.checkDouble(0));
+        if (host != null) host.markChanged();
         return new Object[]{power};
     }
 
@@ -150,6 +169,7 @@ public class EnvironmentRFJammerCard extends AbstractManagedEnvironment implemen
     public Object[] setEnabled(Context context, Arguments args) {
         this.enabled = args.checkBoolean(0);
         if (!enabled) powered = false;
+        if (host != null) host.markChanged();
         return new Object[]{this.enabled};
     }
 

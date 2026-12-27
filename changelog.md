@@ -1,3 +1,16 @@
+==== 2.0.0-beta.4-dev (unreleased) ====
+
+  * Back up the entire world including computronics/tapes before upgrading.
+  * Restore beta.1 panel parts during migration, validate both ends of signal wires and update collision after edits.
+  * Enforce panelMaxUpdatesPerSecond per panel (default 20 per 20 ticks). Excess writes return nil, "panel update limit reached".
+  * Separate playback from buffering, recover after failed tape reads, release inactive tape buffers and reset audio queues on speed changes.
+  * Emit the local address once in modem_message, tape_inserted and tape_removed. Update scripts using the old extra address.
+  * Fix T3 packet limits and wake behavior, independent switch cooldowns, light board power, jammer state and winch behavior.
+  * Restore radar getItems, camera upgrade distanceUp/distanceDown and light_count. Fix ray tracing and numeric note selection.
+  * Decode OC terminal text as UTF-8, handle terminal transfers and correct charging and invalid-rate handling.
+  * Apply device switches on load. Restart the server after changing them. Existing blocks and registry IDs are retained.
+  * Update OpenOS utilities, English and Russian manual pages, configuration examples and automated compatibility checks.
+
 ==== 2.0.0-beta.3 ====
 
   * ADDED: Signal wiring, inspired by Redstone Control.

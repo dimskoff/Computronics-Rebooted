@@ -1,25 +1,14 @@
-# Плата переключателей для серверной стойки
+# Плата переключателей
 
-Плата расширения для монтажа в **Серверную стойку** (Server Rack) с 4 физическими тумблерами-переключателями.
+Компонент `switch_board` управляет четырьмя тумблерами. Они пронумерованы слева направо от 1 до 4. Для переключения щёлкните по тумблеру на стойке правой кнопкой мыши.
 
-Устанавливается в любой из 4 слотов стойки. Игроки могут переключать тумблеры напрямую правым кликом мыши по лицевой панели стойки, либо компьютеры могут управлять ими программно.
+- `getSwitch(index)` и `isActive(index)` читают состояние.
+- `setSwitch(index, state)` и `setActive(index, state)` возвращают true при изменении состояния.
+- `getSwitchCount()` возвращает 4.
 
-## Имя компонента
-`switch_board`
-
-## Методы
-* `getSwitch(index: number): boolean` — возвращает состояние переключателя (индексы от 0 до 3).
-* `setSwitch(index: number, state: boolean): boolean` — программно переключает тумблер и генерирует событие `rack_switch`.
-* `getSwitchCount(): number` — возвращает общее количество тумблеров (4).
-
-## Сигналы (события)
-При физическом переключении игроком на стойке или через `setSwitch`:
-* `rack_switch(index: number, state: boolean)`
+При переключении возникает событие `switch_flipped(address, index, state)`. Затем у этого тумблера наступает пауза между сигналами (по умолчанию 5 тиков). Состояние меняется и во время паузы.
 
 ```lua
-local event = require("event")
-while true do
-  local _, idx, state = event.pull("rack_switch")
-  print(string.format("Тумблер %d переключен в %s", idx, tostring(state)))
-end
+local _, address, index, state = require("event").pull("switch_flipped")
+print(address, index, state)
 ```

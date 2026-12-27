@@ -1,6 +1,8 @@
 package pl.asie.computronics.oc.environment;
 
 import li.cil.oc.api.Network;
+import li.cil.oc.api.component.RackBusConnectable;
+import li.cil.oc.api.internal.Rack;
 import li.cil.oc.api.UnrecoverablePersistanceException;
 import li.cil.oc.api.machine.Arguments;
 import li.cil.oc.api.machine.Callback;
@@ -16,7 +18,7 @@ import pl.asie.computronics.oc.OCData;
 import java.nio.charset.StandardCharsets;
 
 /** Packet sniffer card, component "packet_sniffer". */
-public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
+public class EnvironmentPacketSniffer extends AbstractManagedEnvironment implements RackBusConnectable {
     protected final EnvironmentHost host;
 
     private boolean promiscuous = true;
@@ -29,7 +31,7 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
 
     public EnvironmentPacketSniffer(EnvironmentHost host) {
         this.host = host;
-        setNode(Network.newNode(this, Visibility.Network)
+        setNode(Network.newNode(this, host instanceof Rack ? Visibility.Neighbors : Visibility.Network)
                 .withComponent("packet_sniffer", Visibility.Neighbors)
                 .create());
     }
@@ -57,7 +59,7 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
         super.onMessage(message);
         if ("network.message".equals(message.name()) && message.data() != null && message.data().length > 0
                 && message.data()[0] instanceof Packet packet) {
-            sniffPacket(packet);
+            receivePacket(packet);
         }
     }
 
@@ -66,7 +68,8 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
         return String.valueOf(o);
     }
 
-    private void sniffPacket(Packet packet) {
+    @Override
+    public void receivePacket(Packet packet) {
         if (!promiscuous) {
             if (filterPort > 0 && packet.port() != filterPort) return;
             if (filterSender != null && (packet.source() == null || !packet.source().startsWith(filterSender))) return;
@@ -116,14 +119,18 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
     @Callback(doc = "function():boolean -- Resets traffic and packet counters.")
     public Object[] resetCounters(Context context, Arguments args) {
         totalBytes = totalPackets = windowBytes = windowPackets = currentBps = currentPps = 0;
+        tickCount = 0;
         return new Object[]{true};
     }
 
     @Callback(doc = "function(port:number[, senderPrefix:string]):boolean -- Sets the hardware filter.")
     public Object[] setFilter(Context context, Arguments args) {
-        filterPort = args.checkInteger(0);
+        int port = args.checkInteger(0);
+        if (port < 0 || port > 65535) throw new IllegalArgumentException("invalid port number");
         filterSender = args.optString(1, null);
+        filterPort = port;
         promiscuous = false;
+        if (host != null) host.markChanged();
         return new Object[]{true};
     }
 
@@ -132,6 +139,7 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
         filterPort = 0;
         filterSender = null;
         promiscuous = true;
+        if (host != null) host.markChanged();
         return new Object[]{true};
     }
 
@@ -143,6 +151,7 @@ public class EnvironmentPacketSniffer extends AbstractManagedEnvironment {
     @Callback(doc = "function(state:boolean):boolean -- Enables or disables promiscuous mode.")
     public Object[] setPromiscuous(Context context, Arguments args) {
         promiscuous = args.checkBoolean(0);
+        if (host != null) host.markChanged();
         return new Object[]{promiscuous};
     }
 

@@ -1,9 +1,10 @@
 package pl.asie.computronics;
 
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import pl.asie.computronics.audio.DFPWM;
 import pl.asie.computronics.tape.TapeStorage;
 
@@ -13,16 +14,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class TapeStorageTest {
-    private static Path dir;
+    @TempDir
+    Path dir;
 
-    @BeforeAll
-    static void setup() throws IOException {
-        dir = Files.createTempDirectory("ctapes");
+    @BeforeEach
+    void setup() {
         TapeStorage.setStorageDirectory(dir);
     }
 
-    @AfterAll
-    static void teardown() {
+    @AfterEach
+    void teardown() {
         TapeStorage.shutdown();
     }
 
@@ -61,6 +62,48 @@ public class TapeStorageTest {
         TapeStorage reloaded = TapeStorage.get("persist", 16); // capacity shrank in config
         Assertions.assertEquals(64, reloaded.getCapacity());
         Assertions.assertArrayEquals(new byte[]{1, 2, 3}, reloaded.read(0, 3));
+    }
+
+    @Test
+    public void changingWorldFlushesThePreviousCacheOnly() throws IOException {
+        TapeStorage.get("shared", 8).write(0, new byte[]{27});
+        TapeStorage.setStorageDirectory(dir.resolve("other"));
+        Assertions.assertEquals(27, Files.readAllBytes(dir.resolve("tape_shared.bin"))[0]);
+        Assertions.assertEquals(0, TapeStorage.get("shared", 8).readByte(0));
+    }
+
+    @Test
+    public void unreadableTapeIsNotCachedAsBlankMedia() throws IOException {
+        Path target = dir.resolve("tape_bad.bin");
+        Files.createDirectory(target);
+        Assertions.assertNull(TapeStorage.get("bad", 8));
+        Files.delete(target);
+        Files.write(target, new byte[]{42});
+        Assertions.assertEquals(42, TapeStorage.get("bad", 8).readByte(0));
+    }
+
+    @Test
+    public void failedFlushKeepsDataForRetryAndSuccessfulEjectionReleasesIt() throws IOException {
+        TapeStorage tape = TapeStorage.get("retry", 16);
+        tape.write(0, new byte[]{15});
+        Path tmp = Files.createDirectory(dir.resolve("tape_retry.bin.tmp"));
+        TapeStorage.flush("retry", true);
+        Assertions.assertSame(tape, TapeStorage.get("retry", 16));
+        Files.delete(tmp);
+        TapeStorage.flush("retry", true);
+        TapeStorage reloaded = TapeStorage.get("retry", 16);
+        Assertions.assertNotSame(tape, reloaded);
+        Assertions.assertEquals(15, reloaded.readByte(0));
+    }
+
+    @Test
+    public void shorterMediaPreserveBackingDataPastTheItemCapacity() throws IOException {
+        Path target = dir.resolve("tape_large.bin");
+        Files.write(target, new byte[]{1, 2, 3, 4});
+        TapeStorage tape = TapeStorage.get("large", 2);
+        Assertions.assertEquals(1, tape.write(1, new byte[]{5, 6}, 1));
+        TapeStorage.flush("large", true);
+        Assertions.assertArrayEquals(new byte[]{1, 5, 3, 4}, Files.readAllBytes(target));
     }
 
     @Test
@@ -105,5 +148,21 @@ public class TapeStorageTest {
         int max = 0;
         for (int i = 256; i < out.length; i++) max = Math.max(max, Math.abs(out[i]));
         Assertions.assertTrue(max < 20, "silence too loud: " + max);
+    }
+
+    @Test
+    public void streamedDfpwmMatchesOpenComputersReference() throws Exception {
+        // Same deterministic input and legacy decoder checksum as OC DfpwmCompatibilityTest.
+        DFPWM decoder = new DFPWM();
+        var digest = java.security.MessageDigest.getInstance("SHA-256");
+        for (int offset = 0; offset < 4096; offset += 1024) {
+            byte[] packet = new byte[1024];
+            for (int i = offset; i < offset + packet.length; i++) {
+                packet[i - offset] = (byte) (i * 73 + (i >>> 3) * 19);
+            }
+            digest.update(decoder.decode(packet));
+        }
+        Assertions.assertEquals("5de3198bde8b415ec9831a1e9ec11842b5e9f4011870cd27f3c196c1989a32c3",
+                java.util.HexFormat.of().formatHex(digest.digest()));
     }
 }

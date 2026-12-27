@@ -1,10 +1,11 @@
-# Audio Beep Card
+# Beep Card
 
-Expansion card generating square-wave tones with programmable frequency and duration.
+The `beep` component plays up to eight tones at once within 32 blocks.
 
-## Component Name
-`beep`
+- `beep(tones)` accepts a table with frequencies in Hz as keys (20–2000) and durations in seconds as values (0.05–5). It returns `true` on success, or `false` and a reason if no slots or energy are available.
+- `getBeepCount()` returns the number of tones currently playing.
 
-## Methods
-* `beep(frequency: number, duration: number): boolean` - Emits square wave tone at 20-2000 Hz.
-* `getFrequency(): number` - Gets current frequency.
+```lua
+local card = require("component").beep
+print(card.beep({[440] = 0.1}))
+```

@@ -61,7 +61,7 @@ public class BlockTapeDrive extends BlockComputronics {
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (!state.is(newState.getBlock())) {
+        if (!level.isClientSide && !state.is(newState.getBlock())) {
             BlockEntity be = level.getBlockEntity(pos);
             if (be instanceof TileTapeDrive tapeDrive && !tapeDrive.getTape().isEmpty()) {
                 Containers.dropItemStack(level, pos.getX(), pos.getY(), pos.getZ(), tapeDrive.removeTape());

@@ -9,12 +9,11 @@ import li.cil.oc.api.network.Node;
 import li.cil.oc.api.network.Visibility;
 import li.cil.oc.api.prefab.AbstractManagedEnvironment;
 import net.minecraft.core.component.DataComponentHolder;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.MutableDataComponentHolder;
+import pl.asie.computronics.oc.OCData;
 import pl.asie.computronics.service.ChatService;
 
 public class EnvironmentChatUpgrade extends AbstractManagedEnvironment implements ChatService.Listener {
@@ -108,23 +107,15 @@ public class EnvironmentChatUpgrade extends AbstractManagedEnvironment implement
     @Override
     public void loadData(DataComponentHolder holder) throws li.cil.oc.api.UnrecoverablePersistanceException {
         super.loadData(holder);
-        CustomData data = holder.get(DataComponents.CUSTOM_DATA);
-        if (data != null) {
-            CompoundTag root = data.copyTag();
-            if (root.contains(DATA_KEY)) {
-                chat.load(root.getCompound(DATA_KEY));
-            }
-        }
+        CompoundTag root = OCData.read(holder);
+        if (root.contains(DATA_KEY)) chat.load(root.getCompound(DATA_KEY));
     }
 
     @Override
     public void saveData(MutableDataComponentHolder holder) {
         super.saveData(holder);
-        CustomData existing = holder.get(DataComponents.CUSTOM_DATA);
-        CompoundTag root = existing != null ? existing.copyTag() : new CompoundTag();
         CompoundTag mine = new CompoundTag();
         chat.save(mine);
-        root.put(DATA_KEY, mine);
-        holder.set(DataComponents.CUSTOM_DATA, CustomData.of(root));
+        OCData.write(holder, root -> root.put(DATA_KEY, mine));
     }
 }

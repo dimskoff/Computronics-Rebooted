@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Registry of active RF jammers. Consulted by Computronics' own wireless features
- * (chat box / chat upgrade broadcasts, laser transceiver forwarding, speech).
+ * (chat box / chat upgrade broadcasts and laser transceiver forwarding).
  *
  * Limitation: OpenComputers' public API has no hook to intercept or veto its own
  * wireless network card / tunnel packets, so vanilla OC wireless traffic is NOT jammed.
@@ -35,11 +35,18 @@ public class RFJammerManager {
     }
 
     public static double maxRange() {
-        try {
-            return ComputronicsServerConfig.SERVER.rfJammerMaxRange.get();
-        } catch (Exception e) {
-            return 64.0;
-        }
+        var range = ComputronicsServerConfig.SERVER.rfJammerMaxRange;
+        return ComputronicsServerConfig.SPEC.isLoaded() ? range.get() : range.getDefault();
+    }
+
+    public static double clampPower(double value) {
+        return Double.isNaN(value) ? 10.0 : Math.clamp(value, 1.0, 100.0);
+    }
+
+    public static double energyPerTick(double power) {
+        var cost = ComputronicsServerConfig.SERVER.rfJammerEnergyPerSecond;
+        double perSecond = ComputronicsServerConfig.SPEC.isLoaded() ? cost.get() : cost.getDefault();
+        return perSecond / 20.0 * (power / 10.0);
     }
 
     /** Any active, powered jammer (any frequency) covering this position. */
@@ -60,9 +67,7 @@ public class RFJammerManager {
         }
         double cap = maxRange();
         for (IRFJammer jammer : activeJammers) {
-            Level jl = jammer.getJammerLevel();
-            if (jl == null || !jammer.isEnabled()) continue;
-            if (jl != level && !jl.dimension().equals(level.dimension())) continue;
+            if (!jammer.isEnabled() || jammer.getJammerLevel() != level) continue;
             if (frequency >= 0 && jammer.getFrequency() != 0 && jammer.getFrequency() != frequency) continue;
             BlockPos jammerPos = jammer.getJammerPos();
             if (jammerPos == null) continue;

@@ -8,7 +8,7 @@ local term = require("term")
 local computer = require("computer")
 local unicode = require("unicode")
 
-local gpu = component.gpu
+local gpu = component.isAvailable("gpu") and component.gpu
 local modem = component.isAvailable("modem") and component.modem or nil
 local sniffer = component.isAvailable("packet_sniffer") and component.packet_sniffer or nil
 
@@ -19,7 +19,7 @@ if not modem then
 end
 
 local LISTEN_PORT = 4096
-modem.open(LISTEN_PORT)
+local opened = modem.open(LISTEN_PORT)
 
 local w, h = 80, 25
 if gpu then
@@ -86,7 +86,7 @@ local running = true
 while running do
     local ev, a, b, c, d, e, f = event.pull(0.5)
 
-    if ev == "modem_message" then
+    if ev == "modem_message" and c == LISTEN_PORT then
         packetCount = packetCount + 1
         local localAddr = a
         local remoteAddr = b
@@ -101,12 +101,17 @@ while running do
         local ackPayload = string.format("PONG_ACK [%s] RAM:%dK Up:%.0fs",
             os.date("%T"), math.floor(computer.freeMemory()/1024), computer.uptime())
 
-        pcall(function()
-            modem.send(remoteAddr, port, ackPayload)
-        end)
-        addLog(0x2ECC71, string.format("TX Reply sent -> %s: %s", shortSrc, ackPayload))
+        if not payload:match("^PONG_ACK ") then
+            local ok, sent = pcall(modem.send, remoteAddr, port, ackPayload)
+            if ok and sent then
+                addLog(0x2ECC71, string.format("TX Reply sent -> %s: %s", shortSrc, ackPayload))
+            else
+                addLog(0xE74C3C, "TX reply failed")
+            end
+        end
 
     elseif ev == "packet_sniffed" then
+        a, b, c, d, e = b, c, d, e, f
         local src = unicode.sub(tostring(a or "?"), 1, 8)
         local dst = unicode.sub(tostring(b or "?"), 1, 8)
         local port = tonumber(c) or 0
@@ -135,6 +140,7 @@ while running do
     end
 end
 
+if opened then modem.close(LISTEN_PORT) end
 if gpu then
     gpu.setBackground(0x000000)
     gpu.setForeground(0xFFFFFF)

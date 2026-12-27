@@ -37,7 +37,10 @@ public final class BeepSynth {
         if (registered) return;
         registered = true;
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> tick());
-        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> stopAll());
+        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> {
+            stopAll();
+            failed = false;
+        });
     }
 
     private static float categoryVolume() {
@@ -131,7 +134,6 @@ public final class BeepSynth {
 
     public static void stopAll() {
         while (!VOICES.isEmpty()) release(VOICES.pollFirst());
-        failed = false;
     }
 
     private static void release(Voice v) {

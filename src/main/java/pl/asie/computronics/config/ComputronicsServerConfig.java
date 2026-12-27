@@ -131,6 +131,30 @@ public class ComputronicsServerConfig {
     public final ModConfigSpec.DoubleValue rackCoProcessorSpeedMultiplier;
     public final ModConfigSpec.IntValue rackSwitchBoardSignalCooldown;
 
+    /** Evaluated on the logical server when a machine is placed or loaded. */
+    public static boolean machineEnabled(net.minecraft.world.level.block.Block block) {
+        if (!SPEC.isLoaded()) return true;
+        var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block);
+        if (!id.getNamespace().equals(pl.asie.computronics.Computronics.MODID)) return true;
+        return switch (id.getPath()) {
+            case "chat_box" -> SERVER.enableChatBox.get();
+            case "radar" -> SERVER.enableRadar.get();
+            case "camera" -> SERVER.enableCamera.get();
+            case "tape_drive" -> SERVER.enableTapeDrive.get();
+            case "acoustic_sensor" -> SERVER.enableAcousticSensor.get();
+            case "rf_jammer" -> SERVER.enableRFJammer.get();
+            case "weather_station" -> SERVER.enableWeatherStation.get();
+            case "inductive_charger" -> SERVER.enableInductiveCharger.get();
+            case "laser_transceiver" -> SERVER.enableLaserTransceiver.get();
+            case "analog_gauge" -> SERVER.enableAnalogGauge.get();
+            case "iron_noteblock" -> SERVER.enableIronNoteblock.get();
+            case "control_panel" -> SERVER.enableControlPanel.get();
+            case "speech_box" -> SERVER.enableSpeechBox.get();
+            case "entity_detector" -> SERVER.enableEntityDetector.get();
+            default -> true;
+        };
+    }
+
     public ComputronicsServerConfig(ModConfigSpec.Builder b) {
         b.comment("Computronics Rebooted - Server & Mechanics Configuration");
 
@@ -187,7 +211,7 @@ public class ComputronicsServerConfig {
         // ---------------------------------------------------------------------
         b.push("chat_box");
         b.comment("Chat Box peripheral configuration and limits.");
-        chatBoxMaxDistance = b.comment("Maximum broadcast radius in blocks. Set to -1 for unlimited interdimensional reach.")
+        chatBoxMaxDistance = b.comment("Maximum broadcast radius in blocks. Use -1 for unlimited range. Interdimensional chat has its own setting.")
                 .defineInRange("chatBoxMaxDistance", 40, -1, 32767);
         chatBoxAllowInterdimensional = b.comment("Whether Chat Boxes can send messages across dimensions.")
                 .define("chatBoxAllowInterdimensional", false);
@@ -230,9 +254,9 @@ public class ComputronicsServerConfig {
         b.comment("Directional Entity Detector settings.");
         entityDetectorMaxRange = b.comment("Maximum forward detection cone range in blocks.")
                 .defineInRange("entityDetectorMaxRange", 16, 2, 64);
-        entityDetectorScanCooldownTicks = b.comment("Cooldown in ticks between detection sweeps.")
+        entityDetectorScanCooldownTicks = b.comment("Ticks between automatic detection sweeps. 0 checks every tick.")
                 .defineInRange("entityDetectorScanCooldownTicks", 10, 0, 200);
-        entityDetectorShowExactCoordinates = b.comment("If true, returns exact coordinates. If false, only distance and relative angle are returned (useful for PvP servers).")
+        entityDetectorShowExactCoordinates = b.comment("Include exact relative x/y/z offsets in entity detector scans.")
                 .define("entityDetectorShowExactCoordinates", true);
         b.pop();
 
@@ -292,7 +316,7 @@ public class ComputronicsServerConfig {
                 .defineInRange("wirelessMonitorEnergyUsagePerSecond", 1.0, 0.0, 50.0);
         wirelessMonitorDefaultPort = b.comment("Default listening network port.")
                 .defineInRange("wirelessMonitorDefaultPort", 404, 1, 65535);
-        wirelessMonitorAllowEEPROMFlashing = b.comment("Allow flashing firmware onto the monitor via Shift+Right-Click with an EEPROM.")
+        wirelessMonitorAllowEEPROMFlashing = b.comment("Allow copying the EEPROM display name to the monitor.")
                 .define("wirelessMonitorAllowEEPROMFlashing", true);
         b.pop();
 
@@ -303,7 +327,7 @@ public class ComputronicsServerConfig {
                 .defineInRange("rackCapacitorCapacity", 50000.0, 1000.0, 1000000.0);
         rackLightBoardEnergyPerTick = b.comment("Energy cost per tick per active LED on Light Board.")
                 .defineInRange("rackLightBoardEnergyPerTick", 0.05, 0.0, 10.0);
-        rackCoProcessorSpeedMultiplier = b.comment("Crypto Co-Processor hashing speed multiplier (1.0 = standard, 2.0 = 2x faster).")
+        rackCoProcessorSpeedMultiplier = b.comment("Reserved setting. Currently has no effect.")
                 .defineInRange("rackCoProcessorSpeedMultiplier", 1.0, 0.1, 10.0);
         rackSwitchBoardSignalCooldown = b.comment("Tick cooldown between switch_flipped signals per switch.")
                 .defineInRange("rackSwitchBoardSignalCooldown", 5, 0, 100);

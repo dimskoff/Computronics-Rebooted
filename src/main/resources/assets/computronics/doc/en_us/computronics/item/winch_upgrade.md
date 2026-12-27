@@ -1,42 +1,12 @@
 # Drone Winch Upgrade
 
-The **Drone Winch Upgrade** equips OpenComputers drones with a motorized steel cable and mechanical grabber hook. It enables drones to hover high above terrain while lowering a cable down into caverns or over cargo containers to grab items and entities.
+The `winch` upgrade fits drones only.
 
-Component name: `winch`
-
-## Cable Mechanics
-- **Maximum Length**: Can deploy up to **32 blocks** downward.
-- **Grab Hook**: Grabs items and living entities within a 1-block radius beneath the lowered hook.
-
-## Methods
-
-- `deploy(blocks: number): number`  
-  Extends the winch cable downward by the specified block count (max: 32). Returns new deployed length.
-- `retract(blocks: number): number`  
-  Winds the winch cable back up toward the drone. Returns new deployed length.
-- `getDeployedLength(): number`  
-  Returns current cable extension in blocks (`0` is fully retracted).
-- `grab(): boolean`  
-  Attempts to close the hook around an entity or item at the hook's position. Returns `true` if an entity was secured.
-- `release(): boolean`  
-  Opens the hook and releases the attached cargo.
-
-## Lua Example
+- `deploy(blocks)` and `retract(blocks)` move the hook by the specified amount. Both return the new length, between 0 and 16 blocks. `getLength()` reads the length.
+- `grab()` selects the nearest dropped item or living entity within two blocks of the hook. Creative and spectator players are excluded.
+- `isHolding()` reports whether cargo is attached. `release()` drops it. The hook lets go if power runs out or the target moves over 24 blocks away from the drone.
 
 ```lua
-local component = require("component")
-local winch = component.winch
-
--- Deploy cable 10 blocks down
-winch.deploy(10)
-print("Cable deployed: " .. winch.getDeployedLength() .. "m. Grabbing target...")
-
-if winch.grab() then
-  print("Cargo secured! Retracting cable...")
-  winch.retract(10)
-  print("Cargo hoisted to drone.")
-else
-  print("Nothing detected beneath the hook.")
-  winch.retract(10)
-end
+local winch = require("component").winch
+print(winch.getLength(), winch.isHolding())
 ```

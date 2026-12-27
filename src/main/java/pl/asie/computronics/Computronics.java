@@ -81,44 +81,31 @@ public class Computronics {
     }
 
     private void enqueueIMC(final net.neoforged.fml.event.lifecycle.InterModEnqueueEvent event) {
-        try {
-            net.neoforged.fml.InterModComms.sendTo("opencomputers", "registerItemCharge", () -> {
-                net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
-                tag.putString("name", "Pocket Terminal");
-                tag.putString("canCharge", "pl.asie.computronics.item.ItemPocketTerminal.canChargeStatic");
-                tag.putString("charge", "pl.asie.computronics.item.ItemPocketTerminal.chargeStatic");
-                return tag;
-            });
-            LOGGER.info("Computronics: Enqueued IMC registerItemCharge to OpenComputers");
-        } catch (Throwable t) {
-            LOGGER.warn("Computronics: Failed to enqueue IMC to OpenComputers: {}", t.getMessage());
-        }
+        li.cil.oc.api.IMC.registerItemCharge("Pocket Terminal",
+                "pl.asie.computronics.item.ItemPocketTerminal.canChargeStatic",
+                "pl.asie.computronics.item.ItemPocketTerminal.chargeStatic");
     }
 
     private void registerCapabilities(final RegisterCapabilitiesEvent event) {
-        try {
-            BlockCapability<Environment, Direction> envCap = Capabilities.EnvironmentCapability();
-            BlockCapability<SidedEnvironment, Direction> sidedCap = Capabilities.SidedEnvironmentCapability();
+        BlockCapability<Environment, Direction> envCap = Capabilities.EnvironmentCapability();
+        BlockCapability<SidedEnvironment, Direction> sidedCap = Capabilities.SidedEnvironmentCapability();
 
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CHAT_BOX.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.RADAR.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CAMERA.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.TAPE_DRIVE.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.ACOUSTIC_SENSOR.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.RF_JAMMER.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.WEATHER_STATION.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.INDUCTIVE_CHARGER.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.LASER_TRANSCEIVER.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.ANALOG_GAUGE.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.IRON_NOTEBLOCK.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CONTROL_PANEL.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.SPEECH_BOX.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.ENTITY_DETECTOR.get());
-            registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CONNECTOR.get());
-            LOGGER.info("Computronics: OpenComputers block capabilities registered successfully.");
-        } catch (Throwable t) {
-            LOGGER.warn("Computronics: Could not register OpenComputers capabilities: {}", t.getMessage());
-        }
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CHAT_BOX.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.RADAR.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CAMERA.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.TAPE_DRIVE.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.ACOUSTIC_SENSOR.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.RF_JAMMER.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.WEATHER_STATION.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.INDUCTIVE_CHARGER.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.LASER_TRANSCEIVER.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.ANALOG_GAUGE.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.IRON_NOTEBLOCK.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CONTROL_PANEL.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.SPEECH_BOX.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.ENTITY_DETECTOR.get());
+        registerBlockCaps(event, envCap, sidedCap, ModBlockEntities.CONNECTOR.get());
+        LOGGER.info("Computronics: OpenComputers block capabilities registered successfully.");
     }
 
     private <T extends TileEntityComputronics> void registerBlockCaps(
@@ -126,7 +113,7 @@ public class Computronics {
             BlockCapability<Environment, Direction> envCap,
             BlockCapability<SidedEnvironment, Direction> sidedCap,
             BlockEntityType<T> type) {
-        event.registerBlockEntity(envCap, type, (be, dir) -> be);
-        event.registerBlockEntity(sidedCap, type, (be, dir) -> be);
+        event.registerBlockEntity(envCap, type, (be, dir) -> be.isMachineEnabled() ? be : null);
+        event.registerBlockEntity(sidedCap, type, (be, dir) -> be.isMachineEnabled() ? be : null);
     }
 }

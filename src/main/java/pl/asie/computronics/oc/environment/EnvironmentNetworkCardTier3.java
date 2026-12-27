@@ -1,6 +1,10 @@
 package pl.asie.computronics.oc.environment;
 
+import com.typesafe.config.Config;
+import li.cil.oc.api.API;
 import li.cil.oc.api.Network;
+import li.cil.oc.api.component.RackBusConnectable;
+import li.cil.oc.api.internal.Rack;
 import li.cil.oc.api.UnrecoverablePersistanceException;
 import li.cil.oc.api.machine.Arguments;
 import li.cil.oc.api.machine.Callback;
@@ -19,30 +23,37 @@ import pl.asie.computronics.config.ComputronicsConfig;
 import pl.asie.computronics.oc.OCData;
 
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Tier 3 ("jumbo frame") wired network card, component "modem". */
-public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment {
+public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment implements RackBusConnectable {
     public static final int MAX_OPEN_PORTS = 64;
     /** Hardcoded energy cost: base per packet plus per KiB of payload. */
     public static final double ENERGY_PER_PACKET = 0.2;
     public static final double ENERGY_PER_KIB = 0.1;
 
     protected final EnvironmentHost host;
-    protected final Set<Integer> openPorts = new HashSet<>();
+    protected final Set<Integer> openPorts = ConcurrentHashMap.newKeySet();
     protected String wakeMessage = null;
     protected boolean wakeMessageFuzzy = false;
 
     public EnvironmentNetworkCardTier3(EnvironmentHost host) {
         this.host = host;
-        setNode(Network.newNode(this, Visibility.Network)
+        setNode(Network.newNode(this, host instanceof Rack ? Visibility.Neighbors : Visibility.Network)
                 .withComponent("modem", Visibility.Neighbors)
                 .withConnector()
                 .create());
     }
 
     private static int maxPacketSize() {
-        return ComputronicsConfig.SERVER.jumboFramesMaxPacketSize.get();
+        return packetLimit(ComputronicsConfig.SERVER.jumboFramesMaxPacketSize.get(), API.config);
+    }
+
+    static int packetLimit(int cardLimit, Config oc) {
+        // OC enforces this limit inside Network.newPacket before the card sees the packet.
+        String key = "misc.maxNetworkPacketSize";
+        return oc != null && oc.hasPath(key) ? Math.min(cardLimit, Math.max(0, oc.getInt(key))) : cardLimit;
     }
 
     protected int checkPort(int port) {
@@ -116,7 +127,8 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment {
         if (!OCData.tryConsume(node(), ENERGY_PER_PACKET + ENERGY_PER_KIB * size / 1024.0)) {
             return new Object[]{false, "not enough energy"};
         }
-        node().sendToReachable("network.message", packet);
+        if (host instanceof Rack) node().sendToNeighbors("network.message", packet);
+        else node().sendToReachable("network.message", packet);
         return new Object[]{true};
     }
 
@@ -133,12 +145,15 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment {
         return new Object[]{wakeMessage, wakeMessageFuzzy};
     }
 
-    @Callback(doc = "function(message:string[, fuzzy:boolean]):string -- Sets the wake-up message (nil to disable).")
+    @Callback(doc = "function(message:string[, fuzzy:boolean]):string, boolean -- Sets the wake-up message (nil to disable) and returns the previous settings.")
     public Object[] setWakeMessage(Context context, Arguments args) {
         String old = wakeMessage;
-        wakeMessage = args.optString(0, null);
-        wakeMessageFuzzy = args.optBoolean(1, wakeMessageFuzzy);
-        return new Object[]{old, wakeMessageFuzzy};
+        boolean oldFuzzy = wakeMessageFuzzy;
+        String next = args.optAny(0, null) == null ? null : args.checkString(0);
+        wakeMessageFuzzy = args.optBoolean(1, oldFuzzy);
+        wakeMessage = next;
+        if (host != null) host.markChanged();
+        return new Object[]{old, oldFuzzy};
     }
 
     @Override
@@ -160,30 +175,35 @@ public class EnvironmentNetworkCardTier3 extends AbstractManagedEnvironment {
         }
     }
 
-    protected void receivePacket(Packet packet) {
+    @Override
+    public void receivePacket(Packet packet) {
         if (node() == null || node().address() == null) return;
         if (node().address().equals(packet.source())) return;
         if (packet.destination() != null && !packet.destination().equals(node().address())) return;
 
+        Object[] data = packet.data();
         if (openPorts.contains(packet.port())) {
-            List<Object> signal = new ArrayList<>();
-            signal.add("modem_message");
-            signal.add(node().address());
-            signal.add(packet.source());
-            signal.add(packet.port());
-            signal.add(0.0);
-            if (packet.data() != null) signal.addAll(Arrays.asList(packet.data()));
-            node().sendToReachable("computer.signal", signal.toArray());
+            node().sendToReachable("computer.signal", modemSignal(packet.source(), packet.port(), data));
         }
+        if (matchesWake(wakeMessage, wakeMessageFuzzy, data)) wake();
+    }
 
-        if (wakeMessage != null && packet.data() != null && packet.data().length > 0) {
-            Object first = packet.data()[0];
-            String str = first instanceof byte[] bytes ? new String(bytes, StandardCharsets.UTF_8)
-                    : first instanceof String s ? s : null;
-            if (str != null && (wakeMessage.equals(str) || (wakeMessageFuzzy && str.contains(wakeMessage)))) {
-                wake();
-            }
-        }
+    static Object[] modemSignal(String source, int port, Object[] data) {
+        // Machine.onMessage inserts the local address after the signal name.
+        Object[] signal = new Object[4 + (data == null ? 0 : data.length)];
+        signal[0] = "modem_message";
+        signal[1] = source;
+        signal[2] = port;
+        signal[3] = 0.0;
+        if (data != null) System.arraycopy(data, 0, signal, 4, data.length);
+        return signal;
+    }
+
+    static boolean matchesWake(String expected, boolean fuzzy, Object[] data) {
+        // As in OC, fuzzy allows extra packet parts, never a partial string match.
+        if (expected == null || data == null || data.length == 0 || (!fuzzy && data.length != 1)) return false;
+        Object first = data[0];
+        return expected.equals(first instanceof byte[] bytes ? new String(bytes, StandardCharsets.UTF_8) : first);
     }
 
     /** Same approach as OC's network card: start the hosting machine, or ask neighbors to start. */

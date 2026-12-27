@@ -34,8 +34,8 @@ public class EnvironmentDroneWinch extends AbstractManagedEnvironment {
     public static final double ENERGY_PER_TICK = 0.05;
 
     private final EnvironmentHost host;
-    private double length = 0;
-    private UUID heldId = null;
+    private volatile double length = 0;
+    private volatile UUID heldId = null;
 
     public EnvironmentDroneWinch(EnvironmentHost host) {
         this.host = host;
@@ -52,7 +52,33 @@ public class EnvironmentDroneWinch extends AbstractManagedEnvironment {
     private Entity held() {
         if (heldId == null || !(host.getEnvironmentLevel() instanceof ServerLevel level)) return null;
         Entity e = level.getEntity(heldId);
-        return e != null && e.isAlive() ? e : null;
+        return e != null && canHold(e) ? e : null;
+    }
+
+    private boolean canHold(Entity e) {
+        return e.isAlive() && (e instanceof LivingEntity || e instanceof ItemEntity)
+                && !(e instanceof Player p && (p.isSpectator() || p.isCreative()))
+                && !(host instanceof Entity self && (e == self || e.getUUID().equals(self.getUUID())));
+    }
+
+    private void setHeld(UUID id) {
+        heldId = id;
+        host.markChanged();
+    }
+
+    static double adjustLength(double length, double amount, boolean deploy) {
+        if (!Double.isFinite(amount)) throw new IllegalArgumentException("length must be finite");
+        double change = Math.max(0, amount);
+        return Math.clamp(deploy ? length + change : length - change, 0.0, MAX_LENGTH);
+    }
+
+    private Object[] move(Arguments args, boolean deploy) {
+        double next = adjustLength(length, args.checkDouble(0), deploy);
+        if (next != length) {
+            length = next;
+            host.markChanged();
+        }
+        return new Object[]{length};
     }
 
     @Override
@@ -66,13 +92,13 @@ public class EnvironmentDroneWinch extends AbstractManagedEnvironment {
         if (heldId == null) return;
         Entity e = held();
         if (e == null) {
-            heldId = null;
+            setHeld(null);
             return;
         }
         Vec3 drone = new Vec3(host.xPosition(), host.yPosition(), host.zPosition());
         double dist = e.position().distanceTo(drone);
         if (dist > MAX_LENGTH + 8 || !OCData.tryConsume(node(), ENERGY_PER_TICK)) {
-            heldId = null; // rope snapped / no power
+            setHeld(null); // rope snapped / no power
             return;
         }
         Vec3 toHook = hook().subtract(e.position());
@@ -91,14 +117,12 @@ public class EnvironmentDroneWinch extends AbstractManagedEnvironment {
 
     @Callback(doc = "function(length:number):number -- Unwinds the rope by the given amount of blocks; returns the new length.")
     public Object[] deploy(Context context, Arguments args) {
-        length = Math.max(0, Math.min(MAX_LENGTH, length + Math.max(0, args.checkDouble(0))));
-        return new Object[]{length};
+        return move(args, true);
     }
 
     @Callback(doc = "function(length:number):number -- Winds the rope up by the given amount of blocks; returns the new length.")
     public Object[] retract(Context context, Arguments args) {
-        length = Math.max(0, Math.min(MAX_LENGTH, length - Math.max(0, args.checkDouble(0))));
-        return new Object[]{length};
+        return move(args, false);
     }
 
     @Callback(direct = true, doc = "function():number -- Returns the current rope length.")
@@ -113,21 +137,19 @@ public class EnvironmentDroneWinch extends AbstractManagedEnvironment {
         Vec3 h = hook();
         AABB box = new AABB(h.x - GRAB_RADIUS, h.y - GRAB_RADIUS, h.z - GRAB_RADIUS, h.x + GRAB_RADIUS, h.y + GRAB_RADIUS, h.z + GRAB_RADIUS);
         Entity target = level.getEntities((Entity) null, box,
-                        e -> e.isAlive() && (e instanceof LivingEntity || e instanceof ItemEntity)
-                                && !(e instanceof Player p && (p.isSpectator() || p.isCreative()))
-                                && !(host instanceof Entity self && (e == self || e.getUUID().equals(self.getUUID()))))
+                        e -> canHold(e) && e.position().distanceToSqr(h) <= GRAB_RADIUS * GRAB_RADIUS)
                 .stream()
                 .min(Comparator.comparingDouble(e -> e.position().distanceToSqr(h)))
                 .orElse(null);
         if (target == null) return new Object[]{false, "nothing to grab"};
-        heldId = target.getUUID();
+        setHeld(target.getUUID());
         return new Object[]{true};
     }
 
     @Callback(doc = "function():boolean -- Releases the held entity.")
     public Object[] release(Context context, Arguments args) {
         boolean released = heldId != null;
-        heldId = null;
+        if (released) setHeld(null);
         return new Object[]{released};
     }
 
@@ -140,7 +162,8 @@ public class EnvironmentDroneWinch extends AbstractManagedEnvironment {
     public void loadData(DataComponentHolder holder) throws UnrecoverablePersistanceException {
         super.loadData(holder);
         CompoundTag tag = OCData.read(holder);
-        length = Math.max(0, Math.min(MAX_LENGTH, tag.getDouble("winchLength")));
+        double stored = tag.getDouble("winchLength");
+        length = Double.isFinite(stored) ? Math.clamp(stored, 0.0, MAX_LENGTH) : 0.0;
         heldId = tag.hasUUID("winchHeld") ? tag.getUUID("winchHeld") : null;
     }
 

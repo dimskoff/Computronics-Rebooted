@@ -1,37 +1,14 @@
-# RF Signal Jammer Card
+# RF Jammer Card
 
-The **RF Signal Jammer Card** is an expansion card for computers, tablets, drones, and mobile robots that emits high-power electromagnetic interference to scramble and corrupt wireless communications within an adjustable radius.
+The `rf_jammer` component blocks nearby Computronics chat boxes, chat upgrades and laser links. These devices check for interference on any frequency. Native OC wireless cards and tunnels are unaffected.
 
-Component name: `rf_jammer`
-
-## Methods
-
-- `setEnabled(enabled: boolean): boolean`  
-  Activates or deactivates active signal jamming transmission.
-- `isEnabled(): boolean`  
-  Returns whether the jammer is currently broadcasting.
-- `setFrequency(freq: number): number`  
-  Sets targeted transmission frequency (`0` for broad-spectrum jamming).
-- `getFrequency(): number`  
-  Returns the currently jammed radio frequency.
-- `setPower(power: number): number`  
-  Sets transmission power (`1.0` to `100.0`).
-- `getPower(): number`  
-  Returns current transmission power.
-- `getRadius(): number`  
-  Returns the effective interference radius in blocks (`power * 0.75`).
-- `isAreaJammed([freq: number]): boolean`  
-  Checks if the current location is subject to active radio frequency interference.
-
-## Lua Example
+- `setEnabled(boolean)` turns the device on or off. `isEnabled()` returns two values, the switch state and whether it is actually transmitting. Transmission requires power each tick.
+- `setFrequency(freq)` and `getFrequency()` control the frequency used in frequency-specific queries. Zero matches all frequencies.
+- `setPower(power)` and `getPower()` adjust power from 1 to 100. `rfJammerMaxRange` caps the radius at 64 blocks by default.
+- `getRadius()` returns the radius in blocks, calculated as 0.75 times power up to the cap.
+- `isAreaJammed([freq])` checks the host position. Omit the argument to test for any active jammer.
 
 ```lua
-local component = require("component")
-local jammer = component.rf_jammer
-
--- Set to disrupt all frequencies in a 30m radius
-jammer.setFrequency(0)
-jammer.setPower(40)
-jammer.setEnabled(true)
-print("Mobile RF Jamming active! Effective radius: " .. jammer.getRadius() .. "m")
+local jammer = require("component").rf_jammer
+print(jammer.getRadius(), jammer.isEnabled())
 ```

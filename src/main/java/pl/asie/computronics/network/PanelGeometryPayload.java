@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import pl.asie.computronics.Computronics;
 import pl.asie.computronics.block.entity.TileControlPanel;
+import pl.asie.computronics.item.ItemScrewdriver;
 
 /** Client -> server: plate height offset and tilt chosen in the panel settings screen. */
 public record PanelGeometryPayload(BlockPos pos, int offset, int tilt) implements CustomPacketPayload {
@@ -35,9 +36,8 @@ public record PanelGeometryPayload(BlockPos pos, int offset, int tilt) implement
     public static void handle(PanelGeometryPayload p, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
-            if (!player.level().isLoaded(p.pos()) || !player.mayBuild()) return;
-            if (player.distanceToSqr(p.pos().getCenter()) > 8 * 8) return;
-            if (player.level().getBlockEntity(p.pos()) instanceof TileControlPanel panel) {
+            if (!ItemScrewdriver.canConfigure(player, p.pos())) return;
+            if (player.level().getBlockEntity(p.pos()) instanceof TileControlPanel panel && panel.isMachineEnabled()) {
                 panel.setGeometry(p.offset(), p.tilt());
             }
         });

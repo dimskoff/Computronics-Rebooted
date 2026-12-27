@@ -1,4 +1,4 @@
-﻿--[[ tape program, provides basic tape modification and access tools
+--[[ tape program, provides basic tape modification and access tools
 Authors: Bizzycola and Vexatos
 ]]
 local component = require("component")
@@ -59,62 +59,69 @@ local function getTapeDrive()
 end
 
 local tape = getTapeDrive()
+if not tape then return end
 
 if not tape.isReady() then
-  io.stderr:write("The tape drive does not contain a tape.")
+  io.stderr:write("The tape drive does not contain a tape. Select another with --address=<address>.\n")
   return
+end
+
+-- Newer OpenComputers versions also provide a tape_drive. The two drives
+-- use different media and sample rates, but share the basic callbacks.
+if not options.address and tape.address then
+  print("Using drive " .. tape.address .. " (select another with --address=<address>)")
 end
 
 local function label(name)
   if not name then
-    if tape.getLabel() == "" then
-      print("Tape is currently not labeled.")
-      return
-    end
-    print("Tape is currently labeled: " .. tape.getLabel())
+    local current = tape.getLabel() or ""
+    print(current == "" and "Tape is currently not labeled." or "Tape is currently labeled: " .. current)
     return
   end
-  tape.setLabel(name)
-  print("Tape label set to " .. name)
+  local ok, reason = tape.setLabel(name)
+  if not ok then
+    io.stderr:write((reason or "Could not set tape label") .. "\n")
+    return
+  end
+  print("Tape label set to " .. (tape.getLabel() or ""))
 end
 
 local function rewind()
+  local moved, reason = tape.seek(-tape.getSize())
+  if not moved then
+    io.stderr:write((reason or "Could not rewind tape") .. "\n")
+    return
+  end
   print("Rewound tape")
-  tape.seek(-tape.getSize())
 end
 
 local function play()
-  if tape.getState() == "PLAYING" then
+  if tape.getState():upper() == "PLAYING" then
     print("Tape is already playing")
-  else
-    tape.play()
+    return
+  end
+  local ok, reason = tape.play()
+  if ok then
     print("Tape started")
+  else
+    io.stderr:write((reason or "Could not start tape playback") .. "\n")
   end
 end
 
 local function stop()
-  if tape.getState() == "STOPPED" then
-    print("Tape is already stopped")
-  else
-    tape.stop()
-    tape.seek(-tape.getSize())
-    print("Tape stopped")
-  end
+  tape.stop()
+  rewind()
 end
 
 local function pause()
-  if tape.getState() == "STOPPED" then
-    print("Tape is already paused")
-  else
-    tape.stop()
-    print("Tape paused")
-  end
+  tape.stop()
+  print("Tape paused")
 end
 
 local function speed(sp)
   local s = tonumber(sp)
-  if not s or s < 0.25 or s > 2 then
-    io.stderr:write("Speed needs to be a number between 0.25 and 2.0")
+  if not s or not (s >= 0.25 and s <= 2) then
+    io.stderr:write("Speed needs to be a number between 0.25 and 2.0\n")
     return
   end
   tape.setSpeed(s)
@@ -123,8 +130,8 @@ end
 
 local function volume(vol)
   local v = tonumber(vol)
-  if not v or v < 0 or v > 1 then
-    io.stderr:write("Volume needs to be a number between 0.0 and 1.0")
+  if not v or not (v >= 0 and v <= 1) then
+    io.stderr:write("Volume needs to be a number between 0.0 and 1.0\n")
     return
   end
   tape.setVolume(v)
@@ -132,179 +139,143 @@ local function volume(vol)
 end
 
 local function confirm(msg)
-  if not options.y then
-    print(msg)
-    print("Type `y` to confirm, `n` to cancel.")
-    repeat
-      local response = io.read()
-      if response and response:lower():sub(1, 1) == "n" then
-        print("Canceled.")
-        return false
-      end
-    until response and response:lower():sub(1, 1) == "y"
+  if options.y then return true end
+  print(msg)
+  print("Type `y` to confirm, `n` to cancel.")
+  while true do
+    local response = io.read()
+    if not response or response:lower():sub(1, 1) == "n" then
+      print("Canceled.")
+      return false
+    end
+    if response:lower():sub(1, 1) == "y" then return true end
   end
-  return true
+end
+
+local function writeChunk(bytes)
+  if not tape.isReady() then return nil, "Tape was removed during writing." end
+  local written, reason = tape.write(bytes)
+  if written ~= #bytes then
+    return nil, reason or ("Only %s of %d bytes written."):format(tostring(written), #bytes)
+  end
+  return written
 end
 
 local function wipe()
   if not confirm("Are you sure you want to wipe this tape?") then return end
-  local k = tape.getSize()
+  local capacity = tape.getSize()
   tape.stop()
-  tape.seek(-k)
-  tape.stop() --Just making sure
-  tape.seek(-90000)
-  local s = string.rep("\xAA", 8192)
-  for i = 1, k + 8191, 8192 do
-    tape.write(s)
+  local moved, reason = tape.seek(-capacity)
+  if not moved then
+    io.stderr:write((reason or "Could not rewind tape") .. "\n")
+    return
   end
-  tape.seek(-k)
-  tape.seek(-90000)
+  local silence = string.rep(string.char(170), 8192)
+  for offset = 0, capacity - 1, #silence do
+    local written, message = writeChunk(silence:sub(1, capacity - offset))
+    if not written then
+      io.stderr:write(message .. "\n")
+      return
+    end
+  end
+  tape.seek(-capacity)
   print("Done.")
 end
 
-local function writeTape(path)
-  local file, msg, _, y
-  local block = 2048 --How much to read at a time
-  if options.b then
-    local nBlock = tonumber(options.b)
-    if nBlock then
-      print("Setting chunk size to " .. options.b)
-      block = nBlock
-    else
-      io.stderr:write("option --b is not a number.\n")
-      return
+local function connect(request, timeout, uptime)
+  local deadline = uptime() + timeout
+  while true do
+    local connected, reason = request.finishConnect()
+    if connected then break end
+    if connected == nil then error(reason or "Connection failed", 0) end
+    if uptime() >= deadline then error("Connection timed out", 0) end
+    os.sleep(0.1)
+  end
+  local status, message, headers = request.response()
+  if not status or status < 200 or status >= 300 then
+    error(("HTTP %s %s"):format(tostring(status), message or "No response"), 0)
+  end
+  for key, values in pairs(headers or {}) do
+    if key:lower() == "content-length" then
+      return tonumber(type(values) == "table" and values[1] or values)
     end
+  end
+end
+
+local function writeTape(path)
+  if not path or path == "" then
+    io.stderr:write("Usage: tape write <path or URL>\n")
+    return
+  end
+  local block = tonumber(options.b or 2048)
+  if not block or block < 1 or block % 1 ~= 0 then
+    io.stderr:write("Option --b must be a positive integer.\n")
+    return
+  end
+  local remote = path:match("^https?://") ~= nil
+  local timeout = tonumber(options.t or 5)
+  if remote and (not timeout or not (timeout > 0 and timeout < math.huge)) then
+    io.stderr:write("Option --t must be a positive number of seconds.\n")
+    return
+  end
+  if remote and not component.isAvailable("internet") then
+    io.stderr:write("This command requires an internet card.\n")
+    return
   end
   if not confirm("Are you sure you want to write to this tape?") then return end
-  tape.stop()
-  tape.seek(-tape.getSize())
-  tape.stop() --Just making sure
 
-  local bytery = 0 --For the progress indicator
-  local filesize = tape.getSize()
-
-  if string.match(path, "https?://.+") then
-
-    if not component.isAvailable("internet") then
-      io.stderr:write("This command requires an internet card to run.")
-      return false
+  local file
+  local ok, reason = pcall(function()
+    local size, read, uptime
+    if remote then
+      uptime = require("computer").uptime
+      file = assert(component.internet.request(path))
+      size = connect(file, timeout, uptime)
+      read = function(n) return file.read(n) end
+    else
+      path = shell.resolve(path)
+      file = assert(io.open(path, "rb"))
+      size = fs.size(path)
+      read = function(n) return file:read(n) end
     end
 
-    local internet = component.internet
-
-    local function setupConnection(url)
-
-      local file, reason = internet.request(url)
-
-      if not file then
-        io.stderr:write("error requesting data from URL: " .. reason .. "\n")
-        return false
-      end
-
-      local connected, reason = false, ""
-      local timeout = 50
-      if options.t then
-        local nTimeout = tonumber(options.t)
-        if nTimeout then
-          print("Max timeout: " .. options.t)
-          timeout = nTimeout * 10
-        else
-          io.stderr:write("option --t is not a number. Defaulting to 5 seconds.\n")
-        end
-      end
-      for i = 1, timeout do
-        connected, reason = file.finishConnect()
-        os.sleep(.1)
-        if connected or connected == nil then
-          break
-        end
-      end
-      
-      if connected == nil then
-        io.stderr:write("Could not connect to server: " .. reason)
-        return false
-      end
-
-      local status, message, header = file.response()
-
-      if status then
-        status = string.format("%d", status)
-        print("Status: " .. status .. " " .. message)
-        if status:sub(1,1) == "2" then
-          return true, {
-            close = function(self, ...) return file.close(...) end,
-            read = function(self, ...) return file.read(...) end,
-          }, header
-        end
-        return false
-      end
-      io.stderr:write("no valid HTTP response - no response")
-      return false
+    local capacity = tape.getSize()
+    if size and size > capacity then
+      io.stderr:write("Warning: File is too large for tape, shortening file\n")
     end
-
-    local success, header
-    success, file, header = setupConnection(path)
-    if not success then
-      if file then
-        file:close()
+    local limit = math.min(capacity, size or capacity)
+    tape.stop()
+    assert(tape.seek(-capacity))
+    local _, y = term.getCursor()
+    local total = 0
+    local deadline = remote and uptime() + timeout
+    while total < limit do
+      local bytes, message = read(math.min(block, limit - total))
+      if not bytes then
+        if message then error(message, 0) end
+        if size then error("Unexpected end of input", 0) end
+        break
+      elseif #bytes == 0 then
+        -- The Internet Card returns an empty string while waiting for more data.
+        if not remote or uptime() >= deadline then error("Read timed out", 0) end
+        os.sleep(0.1)
+      else
+        total = total + assert(writeChunk(bytes))
+        if remote then deadline = uptime() + timeout end
+        term.setCursor(1, y)
+        term.write(("Written %d of %d bytes... (%.2f %%)"):format(total, limit, 100 * total / limit))
       end
-      return
     end
-
-    print("Writing...")
-
-    _, y = term.getCursor()
-
-    if header and header["Content-Length"] and header["Content-Length"][1] then
-      filesize = tonumber(header["Content-Length"][1])
-    end
+    assert(tape.seek(-capacity))
+  end)
+  if file then
+    if remote then file.close() else file:close() end
+  end
+  if ok then
+    print("\nDone.")
   else
-    local path = shell.resolve(path)
-    filesize = fs.size(path)
-    print("Path: " .. path)
-    file, msg = io.open(path, "rb")
-    if not file then
-      io.stderr:write("Error: " .. msg)
-      return
-    end
-
-    print("Writing...")
-
-    _, y = term.getCursor()
+    io.stderr:write("\nError: " .. tostring(reason) .. "\n")
   end
-
-  if filesize > tape.getSize() then
-    term.setCursor(1, y)
-    io.stderr:write("Warning: File is too large for tape, shortening file\n")
-    _, y = term.getCursor()
-    filesize = tape.getSize()
-  end
-
-  --Displays long numbers with commas
-  local function fancyNumber(n)
-    return tostring(math.floor(n)):reverse():gsub("(%d%d%d)", "%1,"):gsub("%D$", ""):reverse()
-  end
-
-  repeat
-    local bytes = file:read(block)
-    if bytes and #bytes > 0 then
-      if not tape.isReady() then
-        io.stderr:write("\nError: Tape was removed during writing.\n")
-        file:close()
-        return
-      end
-      term.setCursor(1, y)
-      bytery = bytery + #bytes
-      local displaySize = math.min(bytery, filesize)
-      term.write(string.format("Read %s of %s bytes... (%.2f %%)", fancyNumber(displaySize), fancyNumber(filesize), 100 * displaySize / filesize))
-      tape.write(bytes)
-    end
-  until not bytes or bytery > filesize
-  file:close()
-  tape.stop()
-  tape.seek(-tape.getSize())
-  tape.stop() --Just making sure
-  print("\nDone.")
 end
 
 if args[1] == "play" then

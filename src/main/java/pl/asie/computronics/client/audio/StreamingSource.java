@@ -20,6 +20,7 @@ final class StreamingSource {
     private final DFPWM decoder = new DFPWM();
     private int source;
     private int streamId = Integer.MIN_VALUE;
+    private int sampleRate;
     private float volume = 1f;
     private int idleTicks;
     private boolean pausedByGame;
@@ -35,11 +36,12 @@ final class StreamingSource {
     }
 
     void push(AudioStreamPayload payload, float categoryVolume) {
-        if (payload.streamId() != streamId) {
+        int nextRate = Math.max(1000, payload.sampleRate());
+        if (payload.streamId() != streamId || sampleRate != nextRate) {
             // new playback session (play pressed / seeked): restart decoder and drop stale audio
             streamId = payload.streamId();
+            sampleRate = nextRate;
             decoder.reset();
-            AL10.alSourceStop(source);
             unqueueProcessed(true);
         }
         idleTicks = 0;
@@ -60,9 +62,15 @@ final class StreamingSource {
         buf.flip();
 
         int buffer = AL10.alGenBuffers();
-        AL10.alBufferData(buffer, AL10.AL_FORMAT_MONO8, buf, Math.max(1000, payload.sampleRate()));
-        AL10.alSourceQueueBuffers(source, buffer);
-        checkError("queue buffer");
+        try {
+            AL10.alBufferData(buffer, AL10.AL_FORMAT_MONO8, buf, sampleRate);
+            checkError("fill buffer");
+            AL10.alSourceQueueBuffers(source, buffer);
+            checkError("queue buffer");
+        } catch (RuntimeException e) {
+            if (buffer != 0) AL10.alDeleteBuffers(buffer);
+            throw e;
+        }
 
         if (!pausedByGame && AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING) {
             AL10.alSourcePlay(source);
@@ -71,7 +79,7 @@ final class StreamingSource {
 
     /** @return ticks since the last packet */
     int tick(float categoryVolume, boolean gamePaused) {
-        idleTicks++;
+        if (!gamePaused) idleTicks++;
         if (source == 0) return Integer.MAX_VALUE;
         AL10.alSourcef(source, AL10.AL_GAIN, volume * categoryVolume);
         if (gamePaused != pausedByGame) {
@@ -85,12 +93,8 @@ final class StreamingSource {
     }
 
     private void unqueueProcessed(boolean all) {
-        int count = AL10.alGetSourcei(source, all ? AL10.AL_BUFFERS_QUEUED : AL10.AL_BUFFERS_PROCESSED);
-        if (all) {
-            // detach every buffer: a stopped source marks all queued buffers as processed
-            AL10.alSourceStop(source);
-            count = AL10.alGetSourcei(source, AL10.AL_BUFFERS_PROCESSED);
-        }
+        if (all) AL10.alSourceStop(source);
+        int count = AL10.alGetSourcei(source, AL10.AL_BUFFERS_PROCESSED);
         for (int i = 0; i < count; i++) {
             int b = AL10.alSourceUnqueueBuffers(source);
             if (b != 0) AL10.alDeleteBuffers(b);
@@ -99,7 +103,6 @@ final class StreamingSource {
 
     void close() {
         if (source == 0) return;
-        AL10.alSourceStop(source);
         unqueueProcessed(true);
         AL10.alDeleteSources(source);
         AL10.alGetError();

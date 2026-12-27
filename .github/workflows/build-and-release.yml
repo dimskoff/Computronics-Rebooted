@@ -30,10 +30,25 @@ jobs:
       - name: Check OpenComputers dependency
         run: test -f libs/opencomputers-1.9.4-5.jar || (echo "libs/opencomputers-1.9.4-5.jar is missing" && exit 1)
 
+      - name: Check resources and manual links
+        run: |
+          python3 scripts/check_resources.py
+          python3 scripts/callback_index.py
+          git diff --exit-code -- docs/CALLBACKS.md
+
       - name: Build (with tests)
         run: |
           chmod +x ./gradlew
           ./gradlew build --stacktrace
+
+      - name: GameTests with bundled OpenComputers
+        run: ./gradlew runGameTestServer --stacktrace
+
+      - name: Verify against OpenComputers 1.9.5
+        run: |
+          curl -fLsS --retry 3 https://edge.forgecdn.net/files/10182/882/opencomputers-1.9.5.jar -o "$RUNNER_TEMP/oc-1.9.5.jar"
+          echo "378debe1827fd66dd1210acd73fc70d547fad8f22f7cb40be3d13e6ce1daf24c  $RUNNER_TEMP/oc-1.9.5.jar" | sha256sum --check
+          ./gradlew test runGameTestServer "-PocRuntimeJar=$RUNNER_TEMP/oc-1.9.5.jar" --stacktrace
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

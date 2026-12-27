@@ -1,6 +1,9 @@
 # Chat Upgrade
 
-The **Chat Upgrade** is an upgrade module installed into OpenComputers robots and drones. It grants mobile units the ability to speak in chat and whisper to players using the `chat_box` component API.
+The `chat_box` component sends and receives chat from the robot or drone's current position.
 
-Component name: `chat_box`
-See [Chat Box Documentation](../block/chat_box.md) for full method listings.
+- `say(message[, distance])` broadcasts nearby. `tell(player, message)` addresses one player in range.
+- `setDistance(blocks)` and `getDistance()` control range within the server limit (40 blocks by default).
+- `setName(name)` and `getName()` control the prefix.
+
+Nearby player messages trigger `chat_message(address, player, text)`. See the [Chat Box](../block/chat_box.md) for server settings.

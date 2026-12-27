@@ -47,71 +47,11 @@ public class ComputronicsClient {
                     @Override
                     public String pathFor(ItemStack stack) {
                         if (stack == null || stack.isEmpty()) return null;
-                        if (stack.getItem() instanceof BlockItem bi && bi.getBlock() instanceof BlockComputronics bc) {
-                            String name = BuiltInRegistries.BLOCK.getKey(bc).getPath();
-                            return "%LANGUAGE%/computronics/block/" + name + ".md";
-                        }
-                        if (stack.getItem() instanceof ItemTape) {
-                            return "%LANGUAGE%/computronics/item/tape.md";
-                        }
-                        if (stack.getItem() instanceof ItemNetworkCardTier3) {
-                            return "%LANGUAGE%/computronics/item/network_card_3.md";
-                        }
-                        if (stack.getItem() instanceof ItemPacketSniffer) {
-                            return "%LANGUAGE%/computronics/item/packet_sniffer.md";
-                        }
-                        if (stack.getItem() instanceof ItemCardBoom) {
-                            return "%LANGUAGE%/computronics/item/card_boom.md";
-                        }
-                        if (stack.getItem() instanceof ItemRFJammerCard) {
-                            return "%LANGUAGE%/computronics/item/rf_jammer_card.md";
-                        }
-                        if (stack.getItem() instanceof ItemCardBeep) {
-                            return "%LANGUAGE%/computronics/item/card_beep.md";
-                        }
-                        if (stack.getItem() instanceof ItemCardFX) {
-                            return "%LANGUAGE%/computronics/item/card_fx.md";
-                        }
-                        if (stack.getItem() instanceof ItemPocketTerminal) {
-                            return "%LANGUAGE%/computronics/item/pocket_terminal.md";
-                        }
-                        if (stack.getItem() instanceof ItemMiniLamp) {
-                            return "%LANGUAGE%/computronics/item/mini_lamp.md";
-                        }
-                        if (stack.getItem() instanceof ItemMiniButton) {
-                            return "%LANGUAGE%/computronics/item/mini_button.md";
-                        }
-                        if (stack.getItem() instanceof ItemChatUpgrade) {
-                            return "%LANGUAGE%/computronics/item/chat_upgrade.md";
-                        }
-                        if (stack.getItem() instanceof ItemRadarUpgrade) {
-                            return "%LANGUAGE%/computronics/item/radar_upgrade.md";
-                        }
-                        if (stack.getItem() instanceof ItemCameraUpgrade) {
-                            return "%LANGUAGE%/computronics/item/camera_upgrade.md";
-                        }
-                        if (stack.getItem() instanceof ItemWinchUpgrade) {
-                            return "%LANGUAGE%/computronics/item/winch_upgrade.md";
-                        }
-                        if (stack.getItem() instanceof ItemSpeechUpgrade) {
-                            return "%LANGUAGE%/computronics/item/speech_upgrade.md";
-                        }
-                        if (stack.getItem() instanceof pl.asie.computronics.item.rack.ItemRackLightBoard) {
-                            return "%LANGUAGE%/computronics/item/rack_board_light.md";
-                        }
-                        if (stack.getItem() instanceof pl.asie.computronics.item.rack.ItemRackSwitchBoard) {
-                            return "%LANGUAGE%/computronics/item/rack_board_switch.md";
-                        }
-                        if (stack.getItem() instanceof pl.asie.computronics.item.rack.ItemRackBoomBoard) {
-                            return "%LANGUAGE%/computronics/item/rack_board_boom.md";
-                        }
-                        if (stack.getItem() instanceof pl.asie.computronics.item.rack.ItemRackCapacitorBoard) {
-                            return "%LANGUAGE%/computronics/item/rack_board_capacitor.md";
-                        }
-                        if (stack.getItem() instanceof pl.asie.computronics.item.rack.ItemRackCoProcessor) {
-                            return "%LANGUAGE%/computronics/item/rack_board_co_processor.md";
-                        }
-                        return null;
+                        var id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                        if (!Computronics.MODID.equals(id.getNamespace())) return null;
+                        String group = stack.getItem() instanceof BlockItem ? "block/" : "item/";
+                        String name = stack.getItem() instanceof ItemTape ? "tape" : id.getPath();
+                        return "%LANGUAGE%/computronics/" + group + name + ".md";
                     }
 
                     @Override

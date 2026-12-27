@@ -1,27 +1,5 @@
-# Inductive Charger
+# Inductive Charger Pad
 
-The **Inductive Charger** is a wireless charging platform. It transfers power directly into drones and robots that are flying, hovering, or resting within a 2-block column above the charging pad. Multiple chargers can be placed side-by-side to construct large helipads.
+The `inductive_charger` transfers energy to the robot immediately above, drones in the three blocks above the pad and chargeable items carried by players standing on it. The rate applies per target, from 1 to 1000 per tick, with a default of 100. `isCharging()` reports whether the pad is enabled.
 
-Component name: `inductive_charger`
-
-## Methods
-
-- `isCharging(): boolean`  
-  Checks if wireless power transmission is enabled.
-- `setCharging(state: boolean): boolean`  
-  Enables or disables wireless charging.
-- `getChargeRate(): number`  
-  Gets maximum energy transfer rate per tick (default: 100 EU/t).
-- `setChargeRate(rate: number): number`  
-  Adjusts energy transfer rate (range: `1.0` to `1000.0` EU/t).
-
-## Lua Example
-
-```lua
-local component = require("component")
-local charger = component.inductive_charger
-
-charger.setChargeRate(250.0)
-charger.setCharging(true)
-print("Inductive Helipad charging enabled at 250 EU/tick.")
-```
+`getChargeRate()` · `setChargeRate(rate)` · `setCharging(boolean)` · `isCharging()`

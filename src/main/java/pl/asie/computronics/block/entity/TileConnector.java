@@ -26,6 +26,7 @@ import pl.asie.computronics.signal.SignalSource;
 import pl.asie.computronics.signal.Signals;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Signal connector: bridges wired panel signals and OpenComputers.
@@ -41,7 +42,7 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
     private final int[] inputs = new int[PORTS];
     private final int[] outputs = new int[PORTS];
     private final List<SignalLink> links = new ArrayList<>();
-    private final Map<Integer, SignalSource> sources = new HashMap<>();
+    private final Map<Integer, SignalSource> sources = new ConcurrentHashMap<>();
     private volatile boolean outputsDirty = true;
     private volatile boolean syncPending;
 
@@ -52,11 +53,11 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
                 .create();
     }
 
-    public int input(int port) {
+    public synchronized int input(int port) {
         return port >= 1 && port <= PORTS ? inputs[port - 1] : 0;
     }
 
-    public int output(int port) {
+    public synchronized int output(int port) {
         return port >= 1 && port <= PORTS ? outputs[port - 1] : 0;
     }
 
@@ -85,9 +86,9 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
         boolean refresh = level.getGameTime() % 20 == (pos.hashCode() & 15);
         if (outputsDirty || refresh) {
             outputsDirty = false;
-            Signals.propagate(level, this, 0);
+            Signals.propagate(level, pos, this, 0);
         }
-        if (refresh && Signals.pruneDeadLinks(level, this)) syncPending = true;
+        if (refresh && Signals.pruneDeadLinks(level, pos, this, sources)) syncPending = true;
         if (syncPending) {
             syncPending = false;
             setChanged();
@@ -124,8 +125,11 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
 
     @Override
     public void setInput(int port, int value) {
-        if (port < 1 || port > PORTS || inputs[port - 1] == value) return;
-        inputs[port - 1] = value;
+        // Direct OC callbacks run on a worker. Release the state lock before calling OC.
+        synchronized (this) {
+            if (port < 1 || port > PORTS || inputs[port - 1] == value) return;
+            inputs[port - 1] = value;
+        }
         if (node != null && node.network() != null) {
             node.sendToReachable("computer.signal", "connector_input", port, value);
         }
@@ -180,11 +184,11 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
 
     @Callback(direct = true, doc = "function(port:number):number -- Signal on input port 1-8 (top face).")
     public Object[] getInput(Context context, Arguments args) {
-        return new Object[]{inputs[port(args, 0) - 1]};
+        return new Object[]{input(port(args, 0))};
     }
 
     @Callback(direct = true, doc = "function():table -- All 8 input values.")
-    public Object[] getInputs(Context context, Arguments args) {
+    public synchronized Object[] getInputs(Context context, Arguments args) {
         Map<Integer, Integer> m = new HashMap<>();
         for (int i = 0; i < PORTS; i++) m.put(i + 1, inputs[i]);
         return new Object[]{m};
@@ -192,11 +196,11 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
 
     @Callback(direct = true, doc = "function(port:number):number -- Current value of output port 1-8 (bottom face).")
     public Object[] getOutput(Context context, Arguments args) {
-        return new Object[]{outputs[port(args, 0) - 1]};
+        return new Object[]{output(port(args, 0))};
     }
 
     @Callback(direct = true, limit = 64, doc = "function(port:number, value:number or boolean) -- Drives output port 1-8 (true = 15).")
-    public Object[] setOutput(Context context, Arguments args) {
+    public synchronized Object[] setOutput(Context context, Arguments args) {
         int p = port(args, 0);
         int v = args.isBoolean(1) ? (args.checkBoolean(1) ? Signals.ON : 0) : args.checkInteger(1);
         if (outputs[p - 1] != v) {
@@ -214,9 +218,10 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
 
     // ------------------------------------------------------------------ persistence & sync
 
-    private void writeShared(CompoundTag tag) {
-        tag.putIntArray("in", inputs);
-        tag.putIntArray("out", outputs);
+    private synchronized void writeShared(CompoundTag tag) {
+        // IntArrayTag keeps the supplied array by reference. Freeze the saved packet's values.
+        tag.putIntArray("in", inputs.clone());
+        tag.putIntArray("out", outputs.clone());
         ListTag l = new ListTag();
         for (SignalLink link : links) l.add(link.save());
         tag.put("links", l);
@@ -229,7 +234,7 @@ public class TileConnector extends TileEntityComputronics implements ISignalNode
         tag.put("sources", s);
     }
 
-    private void readShared(CompoundTag tag) {
+    private synchronized void readShared(CompoundTag tag) {
         copy(tag.getIntArray("in"), inputs);
         copy(tag.getIntArray("out"), outputs);
         links.clear();

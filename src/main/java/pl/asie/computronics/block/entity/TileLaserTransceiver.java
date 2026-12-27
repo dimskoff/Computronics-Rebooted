@@ -19,10 +19,9 @@ import pl.asie.computronics.config.ComputronicsServerConfig;
 import pl.asie.computronics.init.ModBlockEntities;
 import pl.asie.computronics.network.RFJammerManager;
 
-import java.util.Arrays;
-import java.util.HashSet;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 public class TileLaserTransceiver extends TileEntityComputronics {
@@ -34,7 +33,9 @@ public class TileLaserTransceiver extends TileEntityComputronics {
     private volatile boolean beamBroken = false;
 
     // Loop protection: packets already seen (forwarded or received via the beam) during the current tick.
-    private final Set<Integer> seenThisTick = new HashSet<>();
+    // OC hop() preserves the payload array. Distinct identical transmissions
+    // must not be coalesced just because their bytes or hash codes match.
+    private final Set<Object[]> seenThisTick = Collections.newSetFromMap(new IdentityHashMap<>());
     private long seenTick = Long.MIN_VALUE;
 
     public TileLaserTransceiver(BlockPos pos, BlockState state) {
@@ -62,6 +63,7 @@ public class TileLaserTransceiver extends TileEntityComputronics {
     @Override
     public void tickServer(Level level, BlockPos pos, BlockState state) {
         super.tickServer(level, pos, state);
+        if (seenTick != level.getGameTime() && !seenThisTick.isEmpty()) seenThisTick.clear();
         // stagger scans between transceivers
         if ((level.getGameTime() + (pos.asLong() & 0xF)) % SCAN_INTERVAL == 0) {
             updateLaserLink(level, pos);
@@ -72,6 +74,7 @@ public class TileLaserTransceiver extends TileEntityComputronics {
     public void setRemoved() {
         super.setRemoved();
         linkedTransceiver = null;
+        seenThisTick.clear();
     }
 
     private void updateLaserLink(Level level, BlockPos pos) {
@@ -127,7 +130,7 @@ public class TileLaserTransceiver extends TileEntityComputronics {
         this.beamBroken = broken;
     }
 
-    private boolean markSeen(int key) {
+    private boolean markSeen(Object[] key) {
         long now = level != null ? level.getGameTime() : 0;
         if (now != seenTick) {
             seenTick = now;
@@ -136,17 +139,11 @@ public class TileLaserTransceiver extends TileEntityComputronics {
         return seenThisTick.add(key);
     }
 
-    private static int packetKey(Object[] data) {
-        if (data != null && data.length > 0 && data[0] instanceof Packet p) {
-            return Objects.hash(p.source(), p.destination(), p.port(), Arrays.deepHashCode(p.data()));
-        }
-        return Arrays.deepHashCode(data);
-    }
-
     private boolean isLinkUsable(TileLaserTransceiver other) {
-        if (other == null || other.isRemoved() || beamBroken || level == null) return false;
+        if (other == null || other.isRemoved() || !other.isMachineEnabled() || beamBroken || other.beamBroken
+                || level == null || other.level != level || other.linkedTransceiver != this) return false;
         if (RFJammerManager.INSTANCE.isJammed(level, worldPosition)) return false;
-        return other.level == null || !RFJammerManager.INSTANCE.isJammed(other.level, other.worldPosition);
+        return !RFJammerManager.INSTANCE.isJammed(other.level, other.worldPosition);
     }
 
     @Override
@@ -159,30 +156,27 @@ public class TileLaserTransceiver extends TileEntityComputronics {
         if (otherNode == null || message.source() == otherNode) return;
 
         Object[] data = message.data();
-        int key = packetKey(data);
+        if (data == null || data.length == 0 || !(data[0] instanceof Packet packet) || packet.ttl() <= 0) return;
+        Object[] key = packet.data();
         if (!markSeen(key)) return; // already passed through this transceiver this tick
 
-        Object[] forward = data;
-        if (data != null && data.length > 0 && data[0] instanceof Packet packet) {
-            if (packet.ttl() <= 0) return;
-            Object[] copy = data.clone();
-            copy[0] = packet.hop();
-            forward = copy;
-        }
+        Object[] forward = data.clone();
+        forward[0] = packet.hop();
         // Prevent the packet from bouncing straight back through the far side.
         other.markSeen(key);
         otherNode.sendToReachable("network.message", forward);
     }
 
-    @Callback(direct = true, doc = "function():boolean -- Checks if an active laser connection exists.")
+    @Callback(doc = "function():boolean -- Checks if an active laser connection exists.")
     public Object[] isConnected(Context context, Arguments args) {
         TileLaserTransceiver other = linkedTransceiver;
-        return result(other != null && !other.isRemoved() && !beamBroken);
+        return result(isLinkUsable(other));
     }
 
     @Callback(direct = true, doc = "function():number -- Gets distance to connected transceiver.")
     public Object[] getDistance(Context context, Arguments args) {
-        return result(distanceToLinked);
+        TileLaserTransceiver other = linkedTransceiver;
+        return result(other == null || other.isRemoved() ? -1 : distanceToLinked);
     }
 
     @Callback(direct = true, doc = "function():boolean -- Checks if the optical laser beam is currently broken.")

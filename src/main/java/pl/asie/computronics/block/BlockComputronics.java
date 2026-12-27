@@ -40,7 +40,7 @@ public abstract class BlockComputronics extends Block implements EntityBlock {
             return null;
         }
         return (lvl, pos, st, be) -> {
-            if (be instanceof TileEntityComputronics compBe) {
+            if (be instanceof TileEntityComputronics compBe && compBe.isMachineEnabled()) {
                 compBe.tickServer(lvl, pos, st);
             }
         };

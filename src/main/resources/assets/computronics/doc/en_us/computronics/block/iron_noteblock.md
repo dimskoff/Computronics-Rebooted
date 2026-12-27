@@ -1,10 +1,3 @@
 # Iron Note Block
 
-Programmable note block capable of playing all 16 Minecraft instruments across 2 octaves without requiring specific base blocks.
-
-## Component Name
-`iron_noteblock`
-
-## Methods
-* `playNote(instrument: number|string, note: number, [volume: number]): boolean` - Plays note (0-24 semitones) on instrument (0-15 or instrument name).
-* `getInstruments(): table` - Returns list of all instruments.
+Use `iron_noteblock.playNote(note[, volume])` or `playNote(instrument, note, volume)`. Instruments are names or IDs 0–15. Notes range from 0 to 24 and volume from 0 to 1. With two numbers, a second value of 0 or 1 is volume. Specify all three arguments to play note 0 or 1 by instrument ID.

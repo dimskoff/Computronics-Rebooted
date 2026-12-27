@@ -1,27 +1,15 @@
-# Server Rack Light Board
+# Rack Light Board
 
-A server rack mountable board featuring 4 programmable multi-color RGB status LEDs.
+The `light_board` component has five layouts with 4, 5, 10, 12 and 42 indicators respectively. Indices start at 1. Active lights use energy each tick. During a power loss, the display dims and remembers its settings.
 
-Installs into any of the 4 slots of an OpenComputers **Server Rack**.
+- `setMode(mode)` selects a layout from 1 to 5. `getMode()` and `getLightCount()` report the mode and number of lights.
+- `setColor(index, rgb)` and `getColor(index)` write and read a 24-bit RGB color.
+- `setActive(index, state)` and `isActive(index)` control the requested on/off state.
+- `setColors(colors)` sets colors and turns on the lights listed in the table. `clear()` turns off all lights and resets their colors.
 
-## Component Name
-`light_board`
-
-## Methods
-* `setLightColor(index: number, color: number): boolean` - Sets 24-bit RGB color for LED index (0-3).
-* `getLightColor(index: number): number` - Gets RGB color of LED index (0-3).
-* `setColors(colors: table): boolean` - Sets colors of all lights simultaneously from a 1-indexed table.
-* `getLightCount(): number` - Returns total number of LEDs (4).
-* `setMode(mode: number): number` - Sets indicator display animation mode (1-5).
-* `getMode(): number` - Gets current display animation mode.
-* `clear(): boolean` - Turns off all LEDs.
-
-## Example
 ```lua
-local component = require("component")
-local lights = component.light_board
-
--- Set first light to green, second to red
-lights.setLightColor(0, 0x00FF00)
-lights.setLightColor(1, 0xFF0000)
+local lights = require("component").light_board
+lights.setColors({[1] = 0x00FF00, [2] = 0xFF0000})
 ```
+
+The legacy read-only property `light_count` also returns the number of lights.

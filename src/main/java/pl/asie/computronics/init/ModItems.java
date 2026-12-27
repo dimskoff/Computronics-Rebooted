@@ -23,7 +23,16 @@ public final class ModItems {
 
     /** Registers the {@link BlockItem} for a block, using the block's registry name. */
     private static DeferredItem<BlockItem> blockItem(DeferredBlock<? extends Block> block) {
-        return ITEMS.registerSimpleBlockItem(block);
+        return ITEMS.registerItem(block.getId().getPath(), props -> new BlockItem(block.get(), props) {
+            @Override
+            public net.minecraft.world.InteractionResult place(net.minecraft.world.item.context.BlockPlaceContext context) {
+                if (!context.getLevel().isClientSide
+                        && !pl.asie.computronics.config.ComputronicsServerConfig.machineEnabled(getBlock())) {
+                    return net.minecraft.world.InteractionResult.FAIL;
+                }
+                return super.place(context);
+            }
+        }, new Item.Properties());
     }
 
     private static <I extends Item> DeferredItem<I> item(String name, Function<Item.Properties, I> factory) {

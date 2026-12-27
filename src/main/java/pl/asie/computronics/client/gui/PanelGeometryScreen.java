@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 import pl.asie.computronics.block.entity.TileControlPanel;
+import pl.asie.computronics.config.ComputronicsClientConfig;
 import pl.asie.computronics.network.PanelGeometryPayload;
 import pl.asie.computronics.panel.PanelOrientation;
 
@@ -69,6 +70,11 @@ public class PanelGeometryScreen extends Screen {
         y += 44;
         g.drawString(font, Component.translatable("gui.computronics.panel.tilt"), cx - 90, y - 12, 0xA0A0A0);
         g.fill(cx - 90 + tilt * 60, y + 21, cx - 90 + tilt * 60 + 58, y + 23, 0xFF40C0FF);
+    }
+
+    @Override
+    protected void renderBlurredBackground(float partialTick) {
+        if (ComputronicsClientConfig.CLIENT.enableScrewdriverGuiBlur.get()) super.renderBlurredBackground(partialTick);
     }
 
     @Override

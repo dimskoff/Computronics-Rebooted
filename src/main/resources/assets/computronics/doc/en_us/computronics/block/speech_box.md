@@ -1,13 +1,5 @@
 # Speech Box
 
-Phonetic voice synthesizer capable of speaking arbitrary text and broadcasting subtitles within 32 meters.
+The `speech_box` uses each client’s system narrator. Volume sets audible range, up to 32 blocks by default. The system controls loudness and may ignore pitch. Processing time is estimated. The defaults are 120 characters and 40 ticks between phrases.
 
-## Component Name
-`speech_box`
-
-## Methods
-* `say(text: string, [pitch: number]): boolean` - Speaks text with optional pitch (0.5 - 2.0).
-* `getPitch(): number` - Gets current pitch.
-* `setPitch(pitch: number): number` - Sets base pitch.
-* `isSpeaking(): boolean` - Returns true if currently speaking.
-* `stop(): boolean` - Stops speech.
+`say(text[, pitch])` · `stop()` · `isProcessing()` · `getPitch()` · `setPitch(pitch)` · `getVolume()` · `setVolume(volume)`

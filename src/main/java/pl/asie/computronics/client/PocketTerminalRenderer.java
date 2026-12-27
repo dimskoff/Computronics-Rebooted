@@ -174,8 +174,8 @@ public class PocketTerminalRenderer {
             return;
         }
 
-        text(font, title, 0, 0, 0x00FFCC, ps, buffer);
         String status = String.format("%d | %.0f", port, energy);
+        text(font, font.plainSubstrByWidth(title, Math.max(0, 210 - font.width(status))), 0, 0, 0x00FFCC, ps, buffer);
         text(font, status, 216 - font.width(status), 0, 0x00CC88, ps, buffer);
 
         float y0 = 12;

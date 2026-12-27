@@ -8,18 +8,24 @@ local term = require("term")
 local unicode = require("unicode")
 local computer = require("computer")
 
-local gpu = component.gpu
+local gpu = component.isAvailable("gpu") and component.gpu
 if not gpu then
     print("Error: No GPU component found.")
     return
 end
 
 local screenW, screenH = gpu.getResolution()
--- Recommended minimum: 80x25
+local oldW, oldH = screenW, screenH
 if screenW < 80 or screenH < 25 then
-    gpu.setResolution(math.max(80, screenW), math.max(25, screenH))
+    local maxW, maxH = gpu.maxResolution()
+    if maxW < 80 or maxH < 25 then
+        print("Computronics requires a GPU and screen supporting 80x25.")
+        return
+    end
+    gpu.setResolution(80, 25)
     screenW, screenH = gpu.getResolution()
 end
+local oldDepth, oldFG, oldBG = gpu.getDepth(), gpu.getForeground(), gpu.getBackground()
 
 -- ============================================================================
 -- PALETTE & THEME
@@ -105,8 +111,6 @@ local gaugeColor = 0x00A8FF
 local netPort = 4096
 local netTarget = ""
 local netPayload = "PING_COMPUTRONICS"
-local netSpoofMac = "00:DE:AD:BE:EF:01"
-local useSpoof = false
 local tapActive = true
 
 -- Jammer state
@@ -121,30 +125,8 @@ local boomCountdown = -1
 -- ============================================================================
 -- HARDWARE REGISTRY
 -- ============================================================================
-local H = {
-    camera       = component.isAvailable("camera") and component.camera or nil,
-    radar        = component.isAvailable("radar") and component.radar or nil,
-    tape         = component.isAvailable("tape_drive") and component.tape_drive or nil,
-    chat         = component.isAvailable("chat_box") and component.chat_box or nil,
-    acoustic     = component.isAvailable("acoustic_sensor") and component.acoustic_sensor or nil,
-    weather      = component.isAvailable("weather_station") and component.weather_station or nil,
-    charger      = component.isAvailable("inductive_charger") and component.inductive_charger or nil,
-    laser        = component.isAvailable("laser_transceiver") and component.laser_transceiver or nil,
-    gauge        = component.isAvailable("analog_gauge") and component.analog_gauge or nil,
-    modem        = component.isAvailable("modem") and component.modem or nil,
-    sniffer      = component.isAvailable("packet_sniffer") and component.packet_sniffer or nil,
-    jammer       = component.isAvailable("rf_jammer") and component.rf_jammer or nil,
-    boom         = component.isAvailable("self_destruct") and component.self_destruct or nil,
-    note         = component.isAvailable("iron_noteblock") and component.iron_noteblock or nil,
-    panel        = component.isAvailable("control_panel") and component.control_panel or nil,
-    beep         = component.isAvailable("beep") and component.beep or nil,
-    fx           = component.isAvailable("particle_fx") and component.particle_fx or nil,
-    speech       = component.isAvailable("speech_box") and component.speech_box or nil,
-    detector     = component.isAvailable("entity_detector") and component.entity_detector or nil,
-    light        = component.isAvailable("light_board") and component.light_board or nil,
-    switch       = component.isAvailable("switch_board") and component.switch_board or nil,
-}
-
+local H = {}
+local openedByUs
 local function rescanHardware()
     H.camera   = component.isAvailable("camera") and component.camera or nil
     H.radar    = component.isAvailable("radar") and component.radar or nil
@@ -162,14 +144,15 @@ local function rescanHardware()
     H.note     = component.isAvailable("iron_noteblock") and component.iron_noteblock or nil
     H.panel    = component.isAvailable("control_panel") and component.control_panel or nil
     H.beep     = component.isAvailable("beep") and component.beep or nil
-    H.fx       = component.isAvailable("particle_fx") and component.particle_fx or nil
+    H.fx       = component.isAvailable("particle") and component.particle or nil
     H.speech   = component.isAvailable("speech_box") and component.speech_box or nil
     H.detector = component.isAvailable("entity_detector") and component.entity_detector or nil
     H.light    = component.isAvailable("light_board") and component.light_board or nil
     H.switch   = component.isAvailable("switch_board") and component.switch_board or nil
 
     if H.modem and not H.modem.isOpen(netPort) then
-        pcall(function() H.modem.open(netPort) end)
+        local ok, opened = pcall(H.modem.open, netPort)
+        if ok and opened then openedByUs = H.modem end
     end
 end
 rescanHardware()
@@ -195,6 +178,19 @@ local function drawBox(x, y, w, h, bg, borderCol)
     end
 end
 
+local function renderBox(x, y, w, h, title)
+    drawBox(x, y, w, h, C.PANEL_BG)
+    setColors(C.CYAN, C.PANEL_BG)
+    gpu.set(x + 2, y, unicode.sub(title, 1, w - 4))
+end
+
+local function renderMissingComp(name, hint)
+    setColors(C.RED, C.PANEL_BG)
+    gpu.set(5, 8, "Missing component: " .. name)
+    setColors(C.TEXT, C.PANEL_BG)
+    gpu.set(5, 10, unicode.sub(hint, 1, screenW - 8))
+end
+
 local function addButton(id, x, y, w, h, text, onClick, bgCol, fgCol)
     table.insert(buttons, {
         id = id,
@@ -216,6 +212,16 @@ end
 local function setStatus(msg)
     statusMessage = msg
     statusTime = computer.uptime()
+end
+
+-- State-changing calls can fail either by throwing or by returning nil/false and a reason.
+local function action(fn, ...)
+    local ok, value, reason = pcall(fn, ...)
+    if not ok or not value or (value == -1 and reason) then
+        setStatus("Failed: " .. tostring(ok and (reason or "rejected") or value))
+        return false
+    end
+    return value
 end
 
 local function promptInput(promptText, defaultVal)
@@ -252,7 +258,7 @@ local TABS = {
     {id = 13, name = "13:BOOM",    title = "SELF-DESTRUCT CARD",   comp = "self_destruct"},
     {id = 14, name = "14:NOTE",    title = "IRON NOTE BLOCK",      comp = "iron_noteblock"},
     {id = 15, name = "15:PANEL",   title = "MODULAR CONTROL PANEL",comp = "control_panel"},
-    {id = 16, name = "16:FX",      title = "PARTICLE FX & BEEP",   comp = "particle_fx"},
+    {id = 16, name = "16:FX",      title = "PARTICLE FX & BEEP",   comp = "particle"},
     {id = 17, name = "17:DETECT",  title = "ENTITY DETECTOR",      comp = "entity_detector"},
     {id = 18, name = "18:MONITOR", title = "WIRELESS MONITOR",     comp = "modem"},
     {id = 19, name = "19:RACK",    title = "SERVER RACK BOARDS",   comp = "light_board"},
@@ -281,36 +287,17 @@ local function renderChrome()
     setColors(C.TEXT, C.BG)
     gpu.fill(1, 2, screenW, 2, " ")
 
-    -- First 9 tabs on row 2
-    local curX = 2
-    for i = 1, 9 do
-        local tab = TABS[i]
-        local isAct = (currentTab == tab.id)
-        local bgCol = isAct and C.TAB_ACTIVE or C.TAB_INACTIVE
-        local fgCol = isAct and C.BG or C.TAB_TEXT
-        local label = " " .. tab.name .. " "
-        local tw = unicode.len(label)
-        addButton("tab_" .. tab.id, curX, 2, tw, 1, label, function()
+    -- Keep all 19 tabs clickable at the minimum 80x25 resolution.
+    for i, tab in ipairs(TABS) do
+        local first = i <= 10
+        local width = math.floor((screenW - (first and 1 or 14)) / (first and 10 or 9))
+        local x = 2 + (first and i - 1 or i - 11) * width
+        local active = currentTab == tab.id
+        local label = width >= #tab.name and tab.name or tab.name:gsub("^%d+:", "")
+        addButton("tab_" .. tab.id, x, first and 2 or 3, width, 1, unicode.sub(label, 1, width), function()
             currentTab = tab.id
             setStatus("Switched to " .. tab.title)
-        end, bgCol, fgCol)
-        curX = curX + tw + 1
-    end
-
-    -- Next 9 tabs on row 3
-    curX = 2
-    for i = 10, #TABS do
-        local tab = TABS[i]
-        local isAct = (currentTab == tab.id)
-        local bgCol = isAct and C.TAB_ACTIVE or C.TAB_INACTIVE
-        local fgCol = isAct and C.BG or C.TAB_TEXT
-        local label = " " .. tab.name .. " "
-        local tw = unicode.len(label)
-        addButton("tab_" .. tab.id, curX, 3, tw, 1, label, function()
-            currentTab = tab.id
-            setStatus("Switched to " .. tab.title)
-        end, bgCol, fgCol)
-        curX = curX + tw + 1
+        end, active and C.TAB_ACTIVE or C.TAB_INACTIVE, active and C.BG or C.TAB_TEXT)
     end
 
     -- Rescan Button on Row 3 right
@@ -368,7 +355,7 @@ local function renderDashboard()
         {"Self-Destruct Card",  H.boom,     "self_destruct",     13},
         {"Iron Note Block",     H.note,     "iron_noteblock",    14},
         {"Modular Control Panel",H.panel,   "control_panel",     15},
-        {"Particle FX / Beep",  H.fx or H.beep, "particle_fx",   16},
+        {"Particle FX / Beep",  H.fx or H.beep, "particle",   16},
     }
 
     local yPos = 8
@@ -466,24 +453,24 @@ local function renderCamera()
 
     -- Actions
     addButton("c_act_dist", 33, 13, 20, 2, "[ 🔍 DISTANCE ]", function()
-        local ok, res = pcall(H.camera.distance, camYaw, camPitch)
+        local ok, res, reason = pcall(H.camera.distance, camYaw, camPitch)
         if ok and res and res >= 0 then
             camDistResult = string.format("%.2f meters", res)
             setStatus("Obstacle hit at " .. camDistResult)
         else
-            camDistResult = "No solid block in range (>64m)"
-            setStatus("Laser clear: " .. tostring(camDistResult))
+            camDistResult = tostring(reason or (ok and "No solid block in range" or res))
+            setStatus(camDistResult)
         end
     end, C.BTN_BG, C.GREEN)
 
     addButton("c_act_scan", 55, 13, 20, 2, "[ 🔬 SPECTRAL SCAN ]", function()
-        local ok, res = pcall(H.camera.scan, camYaw, camPitch)
+        local ok, res, reason = pcall(H.camera.scan, camYaw, camPitch)
         if ok and type(res) == "table" then
             camScanResult = res
             setStatus(string.format("Scanned block: %s (Dist: %.2fm)", tostring(res.block), tonumber(res.distance) or 0))
         else
-            camScanResult = {error = tostring(res or "No block in range")}
-            setStatus("Scan completed: " .. tostring(res or "clear"))
+            camScanResult = {error = tostring(reason or res or "No block in range")}
+            setStatus(camScanResult.error)
         end
     end, C.BTN_BG, C.CYAN)
 
@@ -627,11 +614,11 @@ local function renderTapeDrive()
 
     pcall(function()
         isReady = H.tape.isReady()
-        state = H.tape.getState()
+        state = string.upper(H.tape.getState())
         cap = H.tape.getSize()
         pos = H.tape.getPosition()
-        vol = H.tape.getVolume()
-        spd = H.tape.getSpeed()
+        vol = H.tape.getVolume and H.tape.getVolume() or vol
+        spd = H.tape.getSpeed and H.tape.getSpeed() or spd
     end)
 
     -- Animated cassette reels
@@ -660,34 +647,35 @@ local function renderTapeDrive()
     setColors(C.CYAN, C.PANEL_ALT)
     gpu.set(7, 13, string.rep("█", filled) .. string.rep("░", math.max(0, barW - filled)))
 
+    local skip = 5 * (H.tape.getSpeed and 4096 or 6000)
     -- Transport Buttons
     addButton("t_play",   5,  15, 11, 2, "[ ▶ PLAY ]", function()
-        pcall(H.tape.play)
+        if not action(H.tape.play) then return end
         setStatus("Tape playback started.")
     end, C.BTN_BG, C.GREEN)
 
     addButton("t_pause",  17, 15, 11, 2, "[ ⏸ PAUSE ]", function()
-        pcall(H.tape.pause)
+        if not action(H.tape.stop) then return end
         setStatus("Tape playback paused.")
     end, C.BTN_BG, C.YELLOW)
 
     addButton("t_stop",   29, 15, 11, 2, "[ ⏹ STOP ]", function()
-        pcall(H.tape.stop)
+        if not action(H.tape.stop) or not action(H.tape.seek, -cap) then return end
         setStatus("Tape playback stopped.")
     end, C.BTN_BG, C.RED)
 
     addButton("t_rew",    41, 15, 13, 2, "[ ⏮ REWIND ]", function()
-        pcall(H.tape.rewind)
+        if not action(H.tape.seek, -cap) then return end
         setStatus("Tape rewound to start (pos 0).")
     end, C.BTN_BG, C.CYAN)
 
     addButton("t_seek_m", 55, 15, 10, 2, "[ ⏪ -5s ]", function()
-        pcall(H.tape.seek, -5000)
+        if not action(H.tape.seek, -skip) then return end
         setStatus("Tape seeked -5 seconds.")
     end)
 
     addButton("t_seek_p", 66, 15, 10, 2, "[ +5s ⏩ ]", function()
-        pcall(H.tape.seek, 5000)
+        if not action(H.tape.seek, skip) then return end
         setStatus("Tape seeked +5 seconds.")
     end)
 
@@ -695,19 +683,19 @@ local function renderTapeDrive()
     setColors(C.TEXT, C.PANEL_BG)
     gpu.set(5, 18, string.format("Volume: %3d%%", math.floor(vol * 100)))
     addButton("t_vol_dn", 20, 18, 5, 1, " - ", function()
-        pcall(H.tape.setVolume, math.max(0, vol - 0.1))
-        setStatus(string.format("Tape volume: %d%%", math.floor((vol - 0.1) * 100)))
+        if not action(H.tape.setVolume, math.max(0, vol - 0.1)) then return end
+        setStatus(string.format("Tape volume: %d%%", math.floor(math.max(0,vol - 0.1) * 100)))
     end)
     addButton("t_vol_up", 26, 18, 5, 1, " + ", function()
-        pcall(H.tape.setVolume, math.min(1.0, vol + 0.1))
-        setStatus(string.format("Tape volume: %d%%", math.floor((vol + 0.1) * 100)))
+        if not action(H.tape.setVolume, math.min(1.0, vol + 0.1)) then return end
+        setStatus(string.format("Tape volume: %d%%", math.floor(math.min(1,vol + 0.1) * 100)))
     end)
 
     gpu.set(35, 18, string.format("Speed: %.1fx", spd))
-    addButton("t_spd_05", 48, 18, 6, 1, "0.5x", function() pcall(H.tape.setSpeed, 0.5) setStatus("Speed: 0.5x") end)
-    addButton("t_spd_10", 55, 18, 6, 1, "1.0x", function() pcall(H.tape.setSpeed, 1.0) setStatus("Speed: 1.0x") end)
-    addButton("t_spd_15", 62, 18, 6, 1, "1.5x", function() pcall(H.tape.setSpeed, 1.5) setStatus("Speed: 1.5x") end)
-    addButton("t_spd_20", 69, 18, 6, 1, "2.0x", function() pcall(H.tape.setSpeed, 2.0) setStatus("Speed: 2.0x") end)
+    addButton("t_spd_05", 48, 18, 6, 1, "0.5x", function() if not action(H.tape.setSpeed, 0.5) then return end setStatus("Speed: 0.5x") end)
+    addButton("t_spd_10", 55, 18, 6, 1, "1.0x", function() if not action(H.tape.setSpeed, 1.0) then return end setStatus("Speed: 1.0x") end)
+    addButton("t_spd_15", 62, 18, 6, 1, "1.5x", function() if not action(H.tape.setSpeed, 1.5) then return end setStatus("Speed: 1.5x") end)
+    addButton("t_spd_20", 69, 18, 6, 1, "2.0x", function() if not action(H.tape.setSpeed, 2.0) then return end setStatus("Speed: 2.0x") end)
 
     -- Data Read / Write
     drawBox(5, 20, screenW - 10, 3, C.PANEL_ALT)
@@ -724,8 +712,9 @@ local function renderTapeDrive()
     addButton("t_write_txt", 24, 21, 16, 1, "[ ✍ WRITE TEXT ]", function()
         local txt = promptInput("Enter text to burn to tape", "Hello from Computronics Tape Drive!")
         if txt and txt ~= "" then
-            local ok, written = pcall(H.tape.write, txt)
-            setStatus(string.format("Written %s bytes to magnetic tape.", tostring(written or #txt)))
+            local written = action(H.tape.write, txt)
+            if not written then return end
+            setStatus(string.format("Written %s bytes to magnetic tape.", tostring(written)))
         end
     end, C.BTN_BG, C.ORANGE)
 
@@ -780,10 +769,10 @@ local function renderChat()
 
     addButton("c_send_msg", screenW - 21, 10, 8, 1, "[ SEND ]", function()
         if chatMode == "say" then
-            pcall(H.chat.say, chatInputBuffer, chatDistance, chatPrefix)
+            if not action(H.chat.say, chatInputBuffer, chatDistance) then return end
             setStatus("Broadcasted chat: " .. chatInputBuffer)
         else
-            pcall(H.chat.tell, chatTarget, chatInputBuffer, chatPrefix)
+            if not action(H.chat.tell, chatTarget, chatInputBuffer) then return end
             setStatus("Whispered to " .. chatTarget .. ": " .. chatInputBuffer)
         end
         table.insert(logs.chat, 1, os.date("%H:%M:%S") .. " [SENT] " .. chatInputBuffer)
@@ -791,7 +780,7 @@ local function renderChat()
 
     if H.speech then
         addButton("c_tts_speak", screenW - 12, 10, 10, 1, "[ 🗣 TTS ]", function()
-            pcall(H.speech.say, chatInputBuffer)
+            if not action(H.speech.say, chatInputBuffer) then return end
             setStatus("Speech Box vocalized: " .. chatInputBuffer)
         end, C.BTN_BG, C.YELLOW)
     end
@@ -1142,34 +1131,19 @@ local function renderNetwork()
     gpu.set(7, 9, "ETHERNET FRAME TRANSMITTER (CROSS-RELAY):")
 
     setColors(C.TEXT, C.PANEL_ALT)
-    gpu.set(7, 10, string.format("Target Port: %d | Jumbo Frames: 64 KB Enabled | Hardware Spoof: %s",
-        netPort, useSpoof and netSpoofMac or "OFF"))
-
-    addButton("net_send", 7, 11, 24, 1, "[ 🚀 SEND PING PACKET ]", function()
-        if H.modem then
-            if useSpoof then
-                if netTarget and netTarget ~= "" then
-                    pcall(H.modem.send, netTarget, netSpoofMac, netPort, netPayload)
-                else
-                    pcall(H.modem.broadcast, netSpoofMac, netPort, netPayload)
-                end
-            else
-                if netTarget and netTarget ~= "" then
-                    pcall(H.modem.send, netTarget, netPort, netPayload)
-                else
-                    pcall(H.modem.broadcast, netPort, netPayload)
-                end
-            end
-            setStatus("Packet sent across relay on port " .. netPort)
-        else
-            setStatus("No modem card found to transmit.")
-        end
+    gpu.set(7, 10, "Target port: " .. netPort .. " | " .. (netTarget ~= "" and netTarget or "Broadcast"))
+    addButton("net_send", 7, 11, 24, 1, "[ SEND PING PACKET ]", function()
+        if not H.modem then setStatus("No modem card found.") return end
+        local sent
+        if netTarget ~= "" then sent = action(H.modem.send, netTarget, netPort, netPayload)
+        else sent = action(H.modem.broadcast, netPort, netPayload) end
+        if sent then setStatus("Packet sent on port " .. netPort) end
     end, C.BTN_BG, C.GREEN)
 
-    addButton("net_t_spoof", 33, 11, 16, 1, useSpoof and "[ SPOOF: ON ]" or "[ SPOOF: OFF ]", function()
-        useSpoof = not useSpoof
-        setStatus("Source MAC spoofing: " .. (useSpoof and "ENABLED" or "DISABLED"))
-    end, useSpoof and C.PURPLE or C.BTN_BG, C.TEXT)
+    addButton("net_target", 33, 11, 16, 1, "[ ADDRESS ]", function()
+        local address = promptInput("Address or all", netTarget)
+        if address then netTarget = address == "all" and "" or address end
+    end, C.BTN_BG, C.TEXT)
 
     addButton("net_edit_msg", 51, 11, 16, 1, "[ EDIT PAYLOAD ]", function()
         netPayload = promptInput("Packet Payload Text", netPayload)
@@ -1222,7 +1196,7 @@ local function renderJammer()
         en = H.jammer.isEnabled()
         freq = H.jammer.getFrequency()
         pwr = H.jammer.getPower()
-        rad = H.jammer.getRadius()
+        rad = (H.jammer.getEffectiveRadius or H.jammer.getRadius)()
     end)
 
     drawBox(5, 8, screenW - 10, 4, C.PANEL_ALT)
@@ -1288,6 +1262,14 @@ local function renderBoom()
         return
     end
 
+    local ok, remaining = pcall(H.boom.time)
+    if not ok then setStatus(tostring(remaining)) return end
+    if remaining and remaining >= 0 then
+        setColors(C.RED, C.PANEL_BG)
+        gpu.set(5, 9, string.format("Fuse running: %.2fs. No software abort. Stop the computer to reset.", remaining))
+        boomArmed = false
+        return
+    end
     drawBox(5, 8, screenW - 10, 4, C.PANEL_ALT)
     setColors(boomArmed and C.RED or C.GREEN, C.PANEL_ALT)
     gpu.set(7, 9, string.format("SAFETY STATUS: %s", boomArmed and "⚠️ ARMED (READY TO DETONATE)" or "🔒 SAFE (DETONATOR LOCKED)"))
@@ -1302,24 +1284,21 @@ local function renderBoom()
         gpu.set(5, 13, "TIMED DETONATION TRIGGER:")
 
         addButton("bm_5s",  5,  15, 14, 2, "[ ⏱ 5 SECONDS ]", function()
-            pcall(H.boom.start, 5)
-            setStatus("FUSE STARTED: 5 SECONDS TO DETONATION!")
+            local seconds = action(H.boom.start, 5)
+            if seconds then boomArmed = false; setStatus("Fuse started: " .. seconds .. "s") end
         end, C.RED, C.TEXT)
 
         addButton("bm_10s", 21, 15, 15, 2, "[ ⏱ 10 SECONDS ]", function()
-            pcall(H.boom.start, 10)
-            setStatus("FUSE STARTED: 10 SECONDS TO DETONATION!")
+            local seconds = action(H.boom.start, 10)
+            if seconds then boomArmed = false; setStatus("Fuse started: " .. seconds .. "s") end
         end, C.RED, C.TEXT)
 
         addButton("bm_30s", 38, 15, 15, 2, "[ ⏱ 30 SECONDS ]", function()
-            pcall(H.boom.start, 30)
-            setStatus("FUSE STARTED: 30 SECONDS TO DETONATION!")
+            local seconds = action(H.boom.start, 30)
+            if seconds then boomArmed = false; setStatus("Fuse started: " .. seconds .. "s") end
         end, C.RED, C.TEXT)
 
-        addButton("bm_abort", 55, 15, 16, 2, "[ 🛑 ABORT FUSE ]", function()
-            pcall(H.boom.abort)
-            setStatus("Self-destruct sequence aborted.")
-        end, C.PANEL_ALT, C.YELLOW)
+        gpu.set(5, 17, "No software abort. Stop the computer to reset a running fuse.")
 
         drawBox(5, 18, screenW - 10, screenH - 20, C.PANEL_ALT)
         setColors(C.RED, C.PANEL_ALT)
@@ -1438,14 +1417,29 @@ local function renderControlPanel()
         return
     end
 
-    local elements = {}
-    pcall(function() elements = H.panel.getElements() end)
+    local ok, elements = pcall(H.panel.getComponents)
+    if not ok or type(elements) ~= "table" then setStatus("Cannot read panel") return end
     local elemMap = {}
-    if type(elements) == "table" then
-        for _, elem in ipairs(elements) do
-            local key = (elem.x or 0) .. "_" .. (elem.y or 0)
-            elemMap[key] = elem
+    for _, elem in ipairs(elements) do
+        for y = elem.y, elem.y + elem.height - 1 do
+            for x = elem.x, elem.x + elem.width - 1 do
+                elemMap[(y - 1) * 8 + x - 1] = elem
+            end
         end
+    end
+    local function light(elem)
+        return action(H.panel.setColor, elem.id, panelSelectedColor) and action(H.panel.setState, elem.id, true)
+    end
+    local function lightAll(color)
+        panelSelectedColor = color
+        local count = 0
+        for _, elem in ipairs(elements) do
+            if elem.type == "lamp" then
+                if not light(elem) then return end
+                count = count + 1
+            end
+        end
+        setStatus("Lamps updated: " .. count)
     end
 
     drawBox(5, 8, 36, 11, C.PANEL_ALT)
@@ -1454,22 +1448,25 @@ local function renderControlPanel()
 
     for gy = 0, 7 do
         for gx = 0, 7 do
-            local key = gx .. "_" .. gy
+            local key = gy * 8 + gx
             local elem = elemMap[key]
             local bx = 7 + gx * 4
             local by = 10 + gy
             if elem then
-                if elem.type == "button" then
+                if elem.type == "button" or elem.type == "switch" then
                     addButton("p_btn_" .. gx .. "_" .. gy, bx, by, 3, 1, " B ", function()
-                        pcall(H.panel.pressButton, gx, gy)
-                        setStatus(string.format("Triggered button at (%d, %d)", gx, gy))
+                        if not action(H.panel.press, elem.id) then return end
+                        setStatus(string.format("Triggered button at (%d, %d)", gx + 1, gy + 1))
                     end, C.YELLOW, C.BG)
                 elseif elem.type == "lamp" then
                     local col = (elem.color and elem.color ~= 0) and elem.color or 0x00FF00
                     addButton("p_lmp_" .. gx .. "_" .. gy, bx, by, 3, 1, " * ", function()
-                        pcall(H.panel.setLampColor, gx, gy, panelSelectedColor)
-                        setStatus(string.format("Set lamp at (%d, %d) to color #%06X", gx, gy, panelSelectedColor))
+                        if not light(elem) then return end
+                        setStatus(string.format("Set lamp at (%d, %d) to color #%06X", gx + 1, gy + 1, panelSelectedColor))
                     end, col, 0x000000)
+                else
+                    setColors(elem.color or C.CYAN, C.PANEL_ALT)
+                    gpu.set(bx, by, " " .. string.upper(elem.type:sub(1,1)) .. " ")
                 end
             else
                 setColors(C.TEXT_MUTED, C.PANEL_ALT)
@@ -1484,25 +1481,19 @@ local function renderControlPanel()
     gpu.set(ctrlX + 2, 9, "COLOR PRESETS & BATCH ACTIONS:")
 
     addButton("pl_col_grn", ctrlX + 2, 10, 9, 1, " GREEN ", function()
-        panelSelectedColor = 0x00FF00
-        for i = 1, 64 do pcall(H.panel.setLampColor, i, 0x00FF00) end
-        setStatus("All lamps set to GREEN.")
+        lightAll(0x00FF00)
     end, 0x00AA00, C.TEXT)
 
     addButton("pl_col_red", ctrlX + 12, 10, 9, 1, "  RED  ", function()
-        panelSelectedColor = 0xFF0000
-        for i = 1, 64 do pcall(H.panel.setLampColor, i, 0xFF0000) end
-        setStatus("All lamps set to RED.")
+        lightAll(0xFF0000)
     end, 0xCC0000, C.TEXT)
 
     addButton("pl_col_blu", ctrlX + 22, 10, 9, 1, " BLUE  ", function()
-        panelSelectedColor = 0x00A8FF
-        for i = 1, 64 do pcall(H.panel.setLampColor, i, 0x00A8FF) end
-        setStatus("All lamps set to BLUE.")
+        lightAll(0x00A8FF)
     end, 0x0088CC, C.TEXT)
 
     addButton("pl_clr", ctrlX + 2, 11, 15, 1, "[ CLEAR / OFF ]", function()
-        pcall(H.panel.clear)
+        if not action(H.panel.reset) then return end
         setStatus("All lamps turned OFF.")
     end, C.BTN_BG, C.YELLOW)
 
@@ -1547,15 +1538,15 @@ local function renderFXBeep()
         gpu.set(7, 11, "Frequency Presets:")
 
         addButton("bp_440", 7, 13, 14, 1, " [ 440 Hz (A4) ] ", function()
-            pcall(H.beep.beep, 440, 0.25)
+            if not action(H.beep.beep, {[440] = 0.25}) then return end
             setStatus("Playing 440 Hz A4 tone")
         end)
         addButton("bp_880", 23, 13, 14, 1, " [ 880 Hz (A5) ] ", function()
-            pcall(H.beep.beep, 880, 0.25)
+            if not action(H.beep.beep, {[880] = 0.25}) then return end
             setStatus("Playing 880 Hz A5 tone")
         end)
         addButton("bp_1200", 7, 15, 14, 1, " [ 1200 Hz High ]", function()
-            pcall(H.beep.beep, 1200, 0.2)
+            if not action(H.beep.beep, {[1200] = 0.2}) then return end
             setStatus("Playing 1200 Hz high tone")
         end)
         addButton("bp_chord", 23, 15, 14, 1, " [ DUAL CHORD ]  ", function()
@@ -1585,7 +1576,7 @@ local function renderFXBeep()
         local parts = {
             {"flame", "🔥 FLAME"},
             {"portal", "🌀 PORTAL"},
-            {"sculk_charge", "🖤 SCULK"},
+            {"sculk_soul", "🖤 SCULK"},
             {"electric_spark", "⚡ ELECTRIC"},
             {"sonic_boom", "💥 SONIC BOOM"},
             {"enchant", "✨ ENCHANT"}
@@ -1595,7 +1586,9 @@ local function renderFXBeep()
             local px = rX + 2 + ((i - 1) % 2) * 16
             local py = 13 + math.floor((i - 1) / 2) * 2
             addButton("fx_" .. p[1], px, py, 15, 1, "[ " .. p[2] .. " ]", function()
-                pcall(H.fx.spawn, p[1], 0, 0.5, 0, fxCount, fxSpeed)
+                for n = 1, fxCount do
+                    if not action(H.fx.spawn, p[1], 0, 0.5, 0, fxSpeed) then return end
+                end
                 setStatus("Spawned particles: " .. p[2])
             end, C.BTN_BG, C.CYAN)
         end
@@ -1619,7 +1612,7 @@ local detectorScanResults = {}
 local detectorLastScan = 0
 local function renderEntityDetector()
     local bX, bY, bW, bH = 2, 5, screenW - 2, screenH - 6
-    drawBox(bX, bY, bW, bH, "ENTITY DETECTOR (DIRECTIONAL CONE SCANNER)")
+    renderBox(bX, bY, bW, bH, "ENTITY DETECTOR (DIRECTIONAL CONE SCANNER)")
 
     if not H.detector then
         renderMissingComp("entity_detector", "BlockEntityDetector: scans players & entities in front of detector.")
@@ -1650,8 +1643,8 @@ local function renderEntityDetector()
     end, C.BTN_BG, C.TEXT)
 
     addButton("det_rplus", bX + 8, bY + 5, 5, 1, "[+5]", function()
-        pcall(function() H.detector.setRange(math.min(32, range + 5)) end)
-        setStatus("Range: " .. math.min(32, range + 5))
+        local applied = action(H.detector.setRange, range + 5)
+        if applied then setStatus("Range: " .. applied) end
     end, C.BTN_BG, C.TEXT)
 
     addButton("det_sig", bX + 2, bY + 7, 24, 1, signalActive and "[ AUTO-SIGNALS: ON ]" or "[ AUTO-SIGNALS: OFF ]", function()
@@ -1718,14 +1711,14 @@ local pocketLines = {
     "Status: System Active",
     "HUD: First-person handheld",
     "Awaiting commands...",
-    "", "", "", "", ""
+    "", "", "", "", "", "", ""
 }
 
 local function renderPocketTerminal()
     local bX, bY, bW, bH = 2, 5, screenW - 2, screenH - 6
-    drawBox(bX, bY, bW, bH, "POCKET TERMINAL WIRELESS CONTROL & STREAMING")
+    renderBox(bX, bY, bW, bH, "POCKET TERMINAL WIRELESS CONTROL & STREAMING")
 
-    if not H.modem then
+    if not H.modem or not H.modem.isWireless() then
         renderMissingComp("modem", "Wireless Network Card required to transmit to Pocket Terminals.")
         return
     end
@@ -1742,13 +1735,13 @@ local function renderPocketTerminal()
     end, C.BTN_BG, C.CYAN)
 
     addButton("pkt_clear", bX + 39, bY + 2, 9, 1, "[ CLEAR ]", function()
-        pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "clear") end)
-        for i = 1, 10 do pocketLines[i] = "" end
+        if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "clear") then return end
+        for i = 1, 12 do pocketLines[i] = "" end
         setStatus("Cleared remote terminal screen.")
     end, C.RED, C.TEXT)
 
     addButton("pkt_beep", bX + 50, bY + 2, 8, 1, "[ BEEP ]", function()
-        pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "beep", 1.2) end)
+        if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "beep", 1.2) then return end
         setStatus("Transmitted audio beep packet.")
     end, C.YELLOW, C.BG)
 
@@ -1757,7 +1750,7 @@ local function renderPocketTerminal()
         local msg = promptInput("Message line to print", pocketLastMsg)
         if msg and msg ~= "" then
             pocketLastMsg = msg
-            pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "print", msg) end)
+            if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "print", msg) then return end
             table.remove(pocketLines, 1)
             table.insert(pocketLines, msg)
             setStatus("Transmitted: " .. msg)
@@ -1768,24 +1761,24 @@ local function renderPocketTerminal()
         local up = math.floor(computer.uptime())
         local mem = math.floor(computer.freeMemory() / 1024) .. "K"
         local statusStr = "UP:" .. up .. "s MEM:" .. mem
-        pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "print", statusStr) end)
+        if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "print", statusStr) then return end
         table.remove(pocketLines, 1)
         table.insert(pocketLines, statusStr)
         setStatus("Streamed system metrics.")
     end, C.TAB_ACTIVE, C.BG)
 
     addButton("pkt_col_grn", bX + 40, bY + 4, 9, 1, "[ GREEN ]", function()
-        pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "color", 0x00FF66, 0x08150A) end)
+        if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "color", 0x00FF66, 0x08150A) then return end
         setStatus("Set phosphor green theme.")
     end, C.BTN_BG, C.GREEN)
 
     addButton("pkt_col_amb", bX + 51, bY + 4, 9, 1, "[ AMBER ]", function()
-        pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "color", 0xFFA500, 0x1A0D00) end)
+        if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "color", 0xFFA500, 0x1A0D00) then return end
         setStatus("Set amber phosphor theme.")
     end, C.BTN_BG, C.YELLOW)
 
     addButton("pkt_col_cyn", bX + 62, bY + 4, 8, 1, "[ CYAN ]", function()
-        pcall(function() H.modem.broadcast(404, "pt", pocketTargetId, "color", 0x00E5FF, 0x00141A) end)
+        if not action(H.modem.broadcast, 404, "pt", pocketTargetId, "color", 0x00E5FF, 0x00141A) then return end
         setStatus("Set cyber cyan theme.")
     end, C.BTN_BG, C.CYAN)
 
@@ -1797,13 +1790,13 @@ local function renderPocketTerminal()
     gpu.set(sX, sY - 1, "● WIRELESS MONITOR PREVIEW")
 
     setColors(0x00FF66, 0x08150A)
-    gpu.fill(sX, sY, 32, 10, " ")
-    for r = 1, 10 do
+    gpu.fill(sX, sY, 32, 12, " ")
+    for r = 1, 12 do
         local line = pocketLines[r] or ""
-        gpu.set(sX + 1, sY + r - 1, unicode.sub(line, 1, 30))
+        gpu.set(sX, sY + r - 1, unicode.sub(line, 1, 32))
     end
     setColors(0x556677, 0x1E2228)
-    gpu.set(sX, sY + 11, "ID:" .. unicode.sub(pocketTargetId, 1, 12) .. " CH:404")
+    gpu.set(sX + 24, sY - 1, "ID:" .. unicode.sub(pocketTargetId, 1, 12) .. " CH:404")
 
     -- Quick command instructions
     local iX = sX + 38
@@ -1830,11 +1823,12 @@ local function renderServerRack()
     if not H.light then
         setColors(C.RED, C.BG)
         gpu.set(bX + 3, bY + 3, "● Light Board not detected in rack.")
-        setColors(C.TEXT_DIM, C.BG)
+        setColors(C.TEXT_MUTED, C.BG)
         gpu.set(bX + 3, bY + 4, "Install a Light Board into an OpenComputers Rack.")
     else
-        local mode = pcall(H.light.getMode) and H.light.getMode() or 1
-        local count = pcall(H.light.getLightCount) and H.light.getLightCount() or 4
+        local mode = action(H.light.getMode)
+        local count = action(H.light.getLightCount)
+        if not mode or not count then return end
         setColors(C.GREEN, C.BG)
         gpu.set(bX + 3, bY + 3, string.format("● ONLINE | Active Mode: %d | Total LEDs: %d", mode, count))
 
@@ -1851,7 +1845,7 @@ local function renderServerRack()
 
         for i, m in ipairs(modes) do
             local isCur = (m.id == mode)
-            addButton("rack_m_" .. m.id, bX + 3 + (i - 1) * 11, bY + 6, 10, 1, m.name, function()
+            addButton("rack_m_" .. m.id, bX + 3 + ((i - 1) % 3) * 11, bY + 6 + math.floor((i - 1) / 3), 10, 1, m.name, function()
                 pcall(H.light.setMode, m.id)
                 setStatus("Light board mode set to " .. m.name)
             end, isCur and C.TAB_ACTIVE or C.BTN_BG, isCur and C.BG or C.TEXT)
@@ -1862,24 +1856,27 @@ local function renderServerRack()
 
         addButton("rack_pat_rain", bX + 3, bY + 9, 11, 1, "[ RAINBOW ]", function()
             local rainbow = {0xFF0000, 0xFF8800, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8800FF}
-            for idx = 1, count do
-                local c = rainbow[((idx - 1) % #rainbow) + 1]
-                pcall(H.light.setColor, idx, c)
-            end
+            local colors = {}
+            for idx = 1, count do colors[idx] = rainbow[((idx - 1) % #rainbow) + 1] end
+            if not action(H.light.setColors, colors) then return end
             setStatus("Applied rainbow wave pattern across all LEDs.")
         end, C.BTN_BG, C.CYAN)
 
         addButton("rack_pat_cyn", bX + 15, bY + 9, 11, 1, "[ ALL CYAN ]", function()
-            for idx = 1, count do pcall(H.light.setColor, idx, 0x00FFCC) end
+            local colors = {}
+            for idx = 1, count do colors[idx] = 0x00FFCC end
+            if not action(H.light.setColors, colors) then return end
             setStatus("Set all LEDs to Cyber Cyan.")
         end, C.BTN_BG, C.CYAN)
 
-        addButton("rack_pat_amb", bX + 27, bY + 9, 11, 1, "[ WARNING ]", function()
-            for idx = 1, count do pcall(H.light.setColor, idx, 0xFF8800) end
+        addButton("rack_pat_amb", bX + 3, bY + 10, 11, 1, "[ WARNING ]", function()
+            local colors = {}
+            for idx = 1, count do colors[idx] = 0xFF8800 end
+            if not action(H.light.setColors, colors) then return end
             setStatus("Set all LEDs to Warning Amber.")
         end, C.BTN_BG, C.YELLOW)
 
-        addButton("rack_pat_clr", bX + 39, bY + 9, 9, 1, "[ CLEAR ]", function()
+        addButton("rack_pat_clr", bX + 15, bY + 10, 9, 1, "[ CLEAR ]", function()
             pcall(H.light.clear)
             setStatus("Cleared all rack lights.")
         end, C.BTN_BG, C.RED)
@@ -1891,7 +1888,7 @@ local function renderServerRack()
     if not H.switch then
         setColors(C.RED, C.BG)
         gpu.set(rX + 2, bY + 3, "● Switch Board not detected in rack.")
-        setColors(C.TEXT_DIM, C.BG)
+        setColors(C.TEXT_MUTED, C.BG)
         gpu.set(rX + 2, bY + 4, "Install a Switch Board into an OpenComputers Rack.")
     else
         setColors(C.GREEN, C.BG)
@@ -1977,9 +1974,17 @@ term.clear()
 render()
 
 while running do
-    local ev, a, b, c, d, e = event.pull(0.5)
+    local ev, a, b, c, d, e, f = event.pull(0.5)
+    -- OC inserts the component address before each computer.signal payload.
+    if ev == "chat_message" or ev == "vibration" or ev == "packet_sniffed" or ev == "panel_button"
+        or ev == "switch_flipped" or ev == "rack_switch" or ev == "tripwire_triggered" or ev == "entity_detected" then
+        a, b, c, d, e = b, c, d, e, f
+    end
 
-    if ev == "touch" then
+    if ev == "component_added" or ev == "component_removed" then
+        rescanHardware()
+        render()
+    elseif ev == "touch" then
         local tx, ty = b, c
         -- Check buttons
         local clicked = false
@@ -2009,11 +2014,9 @@ while running do
         end
 
     elseif ev == "chat_message" then
-        -- Chat signal from Chat Box: (player, message, distance)
         local player = tostring(a or "Player")
         local msg = tostring(b or "")
-        local dist = tonumber(c) or 0
-        local line = string.format("[%s] <%s> %s (%.0fm)", os.date("%H:%M:%S"), player, msg, dist)
+        local line = string.format("[%s] <%s> %s", os.date("%H:%M:%S"), player, msg)
         table.insert(logs.chat, 1, line)
         if #logs.chat > 20 then table.remove(logs.chat) end
         setStatus("Intercom: " .. line)
@@ -2089,9 +2092,10 @@ while running do
         render()
     else
         -- Clock / animated transport update when on tape tab
+        if currentTab == 13 and H.boom then render() end
         if currentTab == 4 and H.tape then
             local st = "STOPPED"
-            pcall(function() st = H.tape.getState() end)
+            pcall(function() st = string.upper(H.tape.getState()) end)
             if st == "PLAYING" then
                 render()
             end
@@ -2100,7 +2104,10 @@ while running do
 end
 
 -- Clean Exit
-gpu.setBackground(0x000000)
-gpu.setForeground(0xFFFFFF)
+if openedByUs then pcall(openedByUs.close, netPort) end
+if oldW ~= screenW or oldH ~= screenH then gpu.setResolution(oldW, oldH) end
+if oldDepth ~= gpu.getDepth() then gpu.setDepth(oldDepth) end
+gpu.setBackground(oldBG)
+gpu.setForeground(oldFG)
 term.clear()
 print("Computronics Workstation closed cleanly.")

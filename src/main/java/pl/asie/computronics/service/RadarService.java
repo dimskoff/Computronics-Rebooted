@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -20,7 +21,7 @@ import java.util.Map;
  * Shared radar logic (block + upgrade). Must be called on the server thread (non-direct callbacks).
  */
 public final class RadarService {
-    public enum Filter { ALL, PLAYERS, MOBS }
+    public enum Filter { ALL, PLAYERS, MOBS, ITEMS }
 
     private RadarService() {}
 
@@ -93,36 +94,51 @@ public final class RadarService {
         }
         state.lastScanTick = now;
 
-        boolean wantPlayers = detectPlayers() && filter != Filter.MOBS;
-        boolean wantMobs = detectMobs() && filter != Filter.PLAYERS;
         List<Map<String, Object>> out = new ArrayList<>();
-        if (!wantPlayers && !wantMobs) {
-            return new Object[]{out};
-        }
 
         double r2 = (double) radius * radius;
         AABB box = new AABB(center.x - radius, center.y - radius, center.z - radius,
                 center.x + radius, center.y + radius, center.z + radius);
+        if (filter == Filter.ITEMS) {
+            for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, box, Entity::isAlive)) {
+                if (e.distanceToSqr(center) > r2) continue;
+                var stack = e.getItem();
+                if (stack.isEmpty()) continue;
+                Map<String, Object> item = new HashMap<>();
+                item.put("name", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+                item.put("size", stack.getCount());
+                item.put("damage", stack.getDamageValue());
+                item.put("label", stack.getHoverName().getString());
+                item.put("hasTag", !stack.getComponentsPatch().isEmpty());
+                addPosition(item, center, e);
+                out.add(item);
+            }
+            return new Object[]{out};
+        }
+        boolean wantPlayers = detectPlayers() && filter != Filter.MOBS;
+        boolean wantMobs = detectMobs() && filter != Filter.PLAYERS;
+        if (!wantPlayers && !wantMobs) return new Object[]{out};
         List<LivingEntity> entities = level.getEntitiesOfClass(LivingEntity.class, box, Entity::isAlive);
         for (LivingEntity e : entities) {
             boolean isPlayer = e instanceof Player;
             if (isPlayer ? !wantPlayers : !wantMobs) continue;
             if (isPlayer && e.isSpectator()) continue;
-            double dx = e.getX() - center.x;
-            double dy = e.getY() - center.y;
-            double dz = e.getZ() - center.z;
-            double d2 = dx * dx + dy * dy + dz * dz;
+            double d2 = e.distanceToSqr(center);
             if (d2 > r2 || d2 < 1.0E-6) continue; // skip the host itself (e.g. a drone)
             Map<String, Object> map = new HashMap<>();
             map.put("name", e.getName().getString());
             map.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
             map.put("isPlayer", isPlayer);
-            map.put("x", dx);
-            map.put("y", dy);
-            map.put("z", dz);
-            map.put("distance", Math.sqrt(d2));
+            addPosition(map, center, e);
             out.add(map);
         }
         return new Object[]{out};
+    }
+
+    private static void addPosition(Map<String, Object> map, Vec3 center, Entity e) {
+        map.put("x", e.getX() - center.x);
+        map.put("y", e.getY() - center.y);
+        map.put("z", e.getZ() - center.z);
+        map.put("distance", Math.sqrt(e.distanceToSqr(center)));
     }
 }

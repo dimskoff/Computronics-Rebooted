@@ -1,13 +1,7 @@
 # Speech Upgrade
 
-Upgrade for robots and drones equipping them with robotic speech synthesis.
+The `speech_box` component uses nearby players' system speech synthesis.
 
-## Component Name
-`speech`
-
-## Methods
-* `say(text: string, [pitch: number]): boolean` - Speaks text aloud.
-* `getPitch(): number` - Gets current pitch.
-* `setPitch(pitch: number): number` - Sets base pitch.
-* `isSpeaking(): boolean` - Returns true if currently speaking.
-* `stop(): boolean` - Stops speech.
+- `say(text[, pitch])` requests speech. `stop()` requests a stop. `isProcessing()` estimates whether speech is still playing.
+- `setPitch(value)` and `getPitch()` control pitch from 0.5 to 2. Some engines ignore it.
+- `setVolume(value)` and `getVolume()` control volume and audible range from 0 to 1.

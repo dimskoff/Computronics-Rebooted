@@ -18,13 +18,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import pl.asie.computronics.init.ModBlockEntities;
+import pl.asie.computronics.config.ComputronicsServerConfig;
 
 import java.util.*;
 
 public class TileEntityDetector extends TileEntityComputronics {
-    public static final int MAX_RANGE = 32;
-    private int scanRange = 16;
-    private boolean signalEnabled = false;
+    public static final int MAX_RANGE = 64;
+    private volatile int scanRange = 16;
+    private volatile boolean signalEnabled = false;
     private final Set<UUID> knownEntities = new HashSet<>();
 
     public TileEntityDetector(BlockPos pos, BlockState state) {
@@ -36,7 +37,7 @@ public class TileEntityDetector extends TileEntityComputronics {
 
     private static int maxRange() {
         try {
-            return Math.min(MAX_RANGE, pl.asie.computronics.config.ComputronicsServerConfig.SERVER.entityDetectorMaxRange.get());
+            return Math.min(MAX_RANGE, ComputronicsServerConfig.SERVER.entityDetectorMaxRange.get());
         } catch (Exception e) {
             return MAX_RANGE;
         }
@@ -73,7 +74,7 @@ public class TileEntityDetector extends TileEntityComputronics {
     public void tickServer(Level level, BlockPos pos, BlockState state) {
         super.tickServer(level, pos, state);
 
-        if (!signalEnabled || node == null || level.getGameTime() % 10 != 0) {
+        if (!signalEnabled || node == null || level.getGameTime() % Math.max(1, ComputronicsServerConfig.SERVER.entityDetectorScanCooldownTicks.get()) != 0) {
             return;
         }
 
@@ -108,14 +109,14 @@ public class TileEntityDetector extends TileEntityComputronics {
 
     @Callback(direct = true, doc = "function():number -- Gets default scanning range.")
     public Object[] getRange(Context context, Arguments args) {
-        return new Object[]{scanRange};
+        return new Object[]{Math.min(scanRange, maxRange())};
     }
 
-    @Callback(doc = "function(range:number):number -- Sets default scanning range (1-32).")
+    @Callback(doc = "function(range:number):number -- Sets default scanning range (1 to the server limit).")
     public Object[] setRange(Context context, Arguments args) {
         this.scanRange = Math.max(1, Math.min(args.checkInteger(0), maxRange()));
         setChanged();
-        return new Object[]{scanRange};
+        return new Object[]{Math.min(scanRange, maxRange())};
     }
 
     @Callback(direct = true, doc = "function():boolean -- Checks if automatic signal broadcast on detection is enabled.")
@@ -176,7 +177,7 @@ public class TileEntityDetector extends TileEntityComputronics {
             data.put("uuid", e.getStringUUID());
             data.put("name", e.getName().getString());
             data.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
-            if (pl.asie.computronics.config.ComputronicsServerConfig.SERVER.entityDetectorShowExactCoordinates.get()) {
+            if (ComputronicsServerConfig.SERVER.entityDetectorShowExactCoordinates.get()) {
                 data.put("x", e.getX() - cx);
                 data.put("y", e.getY() - cy);
                 data.put("z", e.getZ() - cz);
@@ -210,7 +211,7 @@ public class TileEntityDetector extends TileEntityComputronics {
     public void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         if (tag.contains("range")) {
-            this.scanRange = tag.getInt("range");
+            this.scanRange = Math.clamp(tag.getInt("range"), 1, MAX_RANGE);
         }
         if (tag.contains("signalEnabled")) {
             this.signalEnabled = tag.getBoolean("signalEnabled");

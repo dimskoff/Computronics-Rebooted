@@ -19,6 +19,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.MutableDataComponentHolder;
+import pl.asie.computronics.config.ComputronicsServerConfig;
 import pl.asie.computronics.item.rack.ItemRackLightBoard;
 import pl.asie.computronics.oc.OCData;
 
@@ -36,6 +37,7 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
     private final int[] colors = new int[MAX_LIGHTS];
     private final boolean[] active = new boolean[MAX_LIGHTS];
     private int mode;
+    private boolean powered = true;
 
     public EnvironmentRackLightBoard(EnvironmentHost host) {
         this(host, 1);
@@ -48,6 +50,26 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
                 .withComponent("light_board", Visibility.Network)
                 .withConnector()
                 .create());
+    }
+
+    @Override
+    public boolean canUpdate() {
+        return true;
+    }
+
+    @Override
+    public void update() {
+        if (host == null || host.getEnvironmentLevel() == null || host.getEnvironmentLevel().isClientSide()) return;
+        int count = 0;
+        for (int i = 0, max = maxLights(); i < max; i++) {
+            if (active[i]) count++;
+        }
+        double cost = count * ComputronicsServerConfig.SERVER.rackLightBoardEnergyPerTick.get();
+        boolean hasPower = OCData.tryConsume(node(), cost);
+        if (powered != hasPower) {
+            powered = hasPower;
+            markRackDirty();
+        }
     }
 
     private static int clampMode(int mode) {
@@ -140,6 +162,11 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
         return new Object[]{mode};
     }
 
+    @Callback(value = "light_count", getter = true, direct = true, doc = "Number of lights in the current mode.")
+    public Object[] lightCount(Context context, Arguments args) {
+        return getLightCount(context, args);
+    }
+
     private void setModeInternal(int newMode) {
         newMode = clampMode(newMode);
         if (newMode == mode) return;
@@ -160,9 +187,8 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
         if (host instanceof Rack rack) {
             int index = rack.indexOfMountable(this);
             if (index >= 0) rack.markChanged(index);
-        } else if (host != null) {
-            host.markChanged();
         }
+        if (host != null) host.markChanged();
     }
 
     @Override
@@ -218,7 +244,12 @@ public class EnvironmentRackLightBoard extends ComponentConnectableRackMountable
 
     @Override
     public void describeForClient(MutableDataComponentHolder holder) {
-        // Only the visual state is needed on the client.
-        OCData.write(holder, this::writeState);
+        // A brownout dims the display without overwriting the user's saved light states.
+        OCData.write(holder, tag -> {
+            writeState(tag);
+            if (!powered) {
+                for (int i = 0; i < MAX_LIGHTS; i++) tag.putBoolean("a_" + i, false);
+            }
+        });
     }
 }

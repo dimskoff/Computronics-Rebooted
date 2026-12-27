@@ -4,10 +4,12 @@
 
 ## Tiers & Capacities
 
-- **Iron Tape**: 131,072 bytes (128 KB)
-- **Gold Tape**: 262,144 bytes (256 KB)
-- **Diamond Tape**: 524,288 bytes (512 KB)
-- **Nether Star Tape**: 1,048,576 bytes (1 MB)
+At 32,768 Hz, DFPWM uses 4,096 bytes per second.
+
+- **Iron Tape** holds 1,048,576 bytes (4:16).
+- **Gold Tape** holds 2,097,152 bytes (8:32).
+- **Diamond Tape** holds 4,194,304 bytes (17:04).
+- **Nether Star Tape** holds 16,777,216 bytes (68:16).
 
 ## Usage
 1. Insert the tape into a Tape Drive by right-clicking the drive with the tape in hand.

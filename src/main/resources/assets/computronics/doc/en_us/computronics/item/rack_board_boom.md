@@ -1,23 +1,12 @@
-# Server Rack Detonator Board
+# Rack Detonator Board
 
-A server rack mountable thermal explosive board designed for remote emergency facility purge or server self-destruction.
+The `server_destruct` component triggers an in-game explosion at the rack. The server controls blast strength and block damage separately from the self-destruct card.
 
-Installs into any of the 4 slots of an OpenComputers **Server Rack**.
+- `start([seconds])` arms the timer and returns its delay in seconds. The default is 5. If already armed, it returns −1 and a reason.
+- `time()` returns seconds remaining, or −1 when idle.
 
-## Component Name
-`boom_board`
+A neighbouring computer's start or stop signal resets the countdown.
 
-## Methods
-* `detonate(): boolean` - Immediately detonates the rack board with high blast force.
-* `setCountdown(seconds: number): boolean, number` - Arms an emergency countdown in seconds (1 to 60).
-* `disarm(): boolean` - Disarms an active countdown.
-* `getCountdown(): number` - Returns remaining seconds until blast, or -1 if disarmed.
-
-## Example
 ```lua
-local component = require("component")
-local boom = component.boom_board
-
-print("Arming self-destruction in 10 seconds...")
-boom.setCountdown(10)
+print(require("component").server_destruct.time())
 ```

@@ -14,7 +14,7 @@ public final class SelfDestructFuse {
     private static final String TAG_FUSE = "fuseTicks";
 
     private final EnvironmentHost host;
-    private int fuseTicks = -1;
+    private volatile int fuseTicks = -1;
 
     public SelfDestructFuse(EnvironmentHost host) {
         this.host = host;
@@ -40,17 +40,16 @@ public final class SelfDestructFuse {
     }
 
     public void reset() {
+        if (!isRunning()) return;
         fuseTicks = -1;
+        host.markChanged();
     }
 
     /** Ticks the fuse; returns true exactly once when the fuse runs out. */
     public boolean tick() {
         if (fuseTicks < 0) return false;
-        if (fuseTicks > 0) {
-            fuseTicks--;
-            return false;
-        }
-        fuseTicks = -1;
+        if (fuseTicks > 0 && --fuseTicks > 0) return false;
+        reset();
         return true;
     }
 

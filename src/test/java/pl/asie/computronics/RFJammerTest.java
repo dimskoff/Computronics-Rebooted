@@ -7,6 +7,14 @@ import pl.asie.computronics.network.RFJammerManager;
 public class RFJammerTest {
 
     @Test
+    void restoredPowerUsesTheSameBoundsAsLiveSettings() {
+        Assertions.assertEquals(10.0, RFJammerManager.clampPower(Double.NaN));
+        Assertions.assertEquals(1.0, RFJammerManager.clampPower(-1.0));
+        Assertions.assertEquals(100.0, RFJammerManager.clampPower(Double.POSITIVE_INFINITY));
+        Assertions.assertEquals(32.75, RFJammerManager.clampPower(32.75));
+    }
+
+    @Test
     public void testJammerManagerInstance() {
         RFJammerManager manager = RFJammerManager.INSTANCE;
         Assertions.assertNotNull(manager);

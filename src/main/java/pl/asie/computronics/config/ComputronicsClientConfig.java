@@ -55,7 +55,7 @@ public class ComputronicsClientConfig {
         tapeDriveMasterVolume = b.comment("Client master volume multiplier for tape audio playback (0.0 to 1.0).")
                 .defineInRange("tapeDriveMasterVolume", 1.0, 0.0, 1.0);
 
-        speechBoxVolumeMultiplier = b.comment("Client master volume multiplier for Speech Box voices (0.0 to 2.0).")
+        speechBoxVolumeMultiplier = b.comment("Set to 0 to mute Speech Box voices. Positive values use the system narrator volume.")
                 .defineInRange("speechBoxVolumeMultiplier", 1.0, 0.0, 2.0);
 
         ironNoteblockParticles = b.comment("Spawn custom metal chime note particles around Iron Note Block.")

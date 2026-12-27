@@ -45,4 +45,9 @@ public class TileRadar extends TileEntityComputronics {
     public Object[] getMaxRadius(Context context, Arguments args) {
         return result(RadarService.maxRadius());
     }
+
+    @Callback(doc = "function([radius:number]):table -- Returns dropped item stacks in range.")
+    public Object[] getItems(Context context, Arguments args) {
+        return scan(args, RadarService.Filter.ITEMS);
+    }
 }

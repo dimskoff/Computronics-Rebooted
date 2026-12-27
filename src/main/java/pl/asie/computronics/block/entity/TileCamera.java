@@ -8,7 +8,7 @@ import li.cil.oc.api.network.Visibility;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.level.ClipContext;
+import pl.asie.computronics.service.CameraRay;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
@@ -63,18 +63,11 @@ public class TileCamera extends TileEntityComputronics {
 
         if (level == null) return result(-1.0);
 
-        Direction facing = getFacing();
-        Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
-        Vec3 start = new Vec3(
-                worldPosition.getX() + 0.5 + normal.x * 0.45,
-                worldPosition.getY() + 0.5 + normal.y * 0.45,
-                worldPosition.getZ() + 0.5 + normal.z * 0.45
-        );
-        Vec3 dir = getDirectionVector(yaw, pitch);
-        Vec3 end = start.add(dir.scale(MAX_DISTANCE));
-        if (!level.isLoaded(BlockPos.containing(end))) return result(null, "target area not loaded");
-
-        BlockHitResult hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+        if (!Double.isFinite(yaw) || !Double.isFinite(pitch)) return result(null, "invalid angle");
+        Vec3 start = Vec3.atCenterOf(worldPosition).relative(getFacing(), 0.5);
+        Vec3 end = start.add(getDirectionVector(yaw, pitch).scale(MAX_DISTANCE));
+        BlockHitResult hit = CameraRay.clip(level, worldPosition, start, end);
+        if (hit == null) return result(null, "target area not loaded");
         if (hit.getType() == HitResult.Type.BLOCK) {
             double dist = start.distanceTo(hit.getLocation());
             return result(dist);
@@ -89,18 +82,11 @@ public class TileCamera extends TileEntityComputronics {
 
         if (level == null) return result(null, "world unavailable");
 
-        Direction facing = getFacing();
-        Vec3 normal = Vec3.atLowerCornerOf(facing.getNormal());
-        Vec3 start = new Vec3(
-                worldPosition.getX() + 0.5 + normal.x * 0.45,
-                worldPosition.getY() + 0.5 + normal.y * 0.45,
-                worldPosition.getZ() + 0.5 + normal.z * 0.45
-        );
-        Vec3 dir = getDirectionVector(yaw, pitch);
-        Vec3 end = start.add(dir.scale(MAX_DISTANCE));
-        if (!level.isLoaded(BlockPos.containing(end))) return result(null, "target area not loaded");
-
-        BlockHitResult hit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, (net.minecraft.world.entity.Entity) null));
+        if (!Double.isFinite(yaw) || !Double.isFinite(pitch)) return result(null, "invalid angle");
+        Vec3 start = Vec3.atCenterOf(worldPosition).relative(getFacing(), 0.5);
+        Vec3 end = start.add(getDirectionVector(yaw, pitch).scale(MAX_DISTANCE));
+        BlockHitResult hit = CameraRay.clip(level, worldPosition, start, end);
+        if (hit == null) return result(null, "target area not loaded");
         if (hit.getType() == HitResult.Type.BLOCK) {
             BlockPos targetPos = hit.getBlockPos();
             BlockState targetState = level.getBlockState(targetPos);

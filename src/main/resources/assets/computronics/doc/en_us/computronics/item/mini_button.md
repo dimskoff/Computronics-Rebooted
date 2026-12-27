@@ -1,22 +1,13 @@
-# Miniature Tactile Push Button
+# Miniature Push Button
 
-A miniature physical tactile push button.
+Right-click the front of a [control panel](../block/control_panel.md) with the button to mount it. Left-click it with a screwdriver to remove it.
 
-Can be mounted on existing **Modular Control Panels** or placed directly against any solid wall or block surface. When placed on a wall, it automatically constructs a modular control panel backing node that seamlessly links into the OpenComputers cable bus network.
+Right-click with an empty hand to send a six-tick pulse of 15 to the red port on the back. The panel sends `panel_button(address, id, player, x, y)` to OpenComputers. This program waits for the next press.
 
-## Placement & Usage
-* **Right-click** on a block face: Mounts a miniature button. If targeting an existing Modular Control Panel, mounts onto that specific 8x8 grid slot. If targeting any solid surface, creates a new control panel with the button pre-installed.
-* **Right-click** on an installed button with an empty hand: Presses the tactile button, plays a mechanical click sound, and triggers a network event `panel_button` on the computer bus.
-* **Sneak + Right-click**: Dismantles the button and drops it as an item.
-
-## Event Handling
-When any button on the panel is pressed by a player:
 ```lua
 local event = require("event")
-
-while true do
-  local id, address, slot, player = event.pull("panel_button")
-  print(string.format("Button at slot %d was pressed by %s!", slot, player))
-end
+local _, addr, id, name = event.pull("panel_button")
+print(addr, id, name)
 ```
-Tactile buttons render with distinct 3D mechanical caps on the panel surface.
+
+Use a [hold button](hold_button.md) for a sustained signal.

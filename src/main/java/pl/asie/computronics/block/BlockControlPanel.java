@@ -52,7 +52,8 @@ import pl.asie.computronics.util.SidedHooks;
 public class BlockControlPanel extends BlockComputronics {
 
     public BlockControlPanel(Properties properties) {
-        super(properties.noOcclusion());
+        // The block entity, not just BlockState, determines the collision shape.
+        super(properties.noOcclusion().dynamicShape());
         registerDefaultState(stateDefinition.any()
                 .setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
@@ -153,12 +154,15 @@ public class BlockControlPanel extends BlockComputronics {
         if (!(level.getBlockEntity(pos) instanceof TileControlPanel panel)) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
-        if (stack.getItem() instanceof ItemSignalWire) {
-            return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION; // handled by the wire's useOn
+        if (!level.isClientSide && !panel.isMachineEnabled() && stack.getItem() instanceof ItemPanelComponent) {
+            return ItemInteractionResult.FAIL;
         }
-        int[] cell = cellLookedAt(panel, player);
+        if (stack.getItem() instanceof ItemSignalWire || stack.getItem() instanceof ItemScrewdriver) {
+            return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION; // handled by the item's useOn
+        }
 
         if (stack.getItem() instanceof ItemPanelComponent item) {
+            int[] cell = cellLookedAt(panel, player);
             if (cell == null) return ItemInteractionResult.FAIL;
             if (!level.isClientSide) {
                 PanelComponent c = panel.mount(item.type(), cell[0], cell[1], ItemPanelComponent.getPlacementSize(stack));
@@ -171,21 +175,22 @@ public class BlockControlPanel extends BlockComputronics {
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
 
-        if (stack.getItem() instanceof ItemScrewdriver) {
-            PanelComponent c = cell == null ? null : panel.layout().at(cell[0], cell[1]);
-            if (c == null) {
-                if (cell != null && level.isClientSide) SidedHooks.openPanelGeometry(pos);
-                return ItemInteractionResult.sidedSuccess(level.isClientSide);
-            }
-            if (player.isShiftKeyDown()) {
-                if (!level.isClientSide) cycleSize(panel, c, player);
-            } else if (level.isClientSide) {
-                SidedHooks.openPanelConfig(pos, c.id());
-            }
-            return ItemInteractionResult.sidedSuccess(level.isClientSide);
-        }
-
         return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+    }
+
+    public static InteractionResult useScrewdriver(Level level, BlockPos pos, Player player) {
+        if (!(level.getBlockEntity(pos) instanceof TileControlPanel panel)) return InteractionResult.PASS;
+        if (!player.mayBuild() || !level.mayInteract(player, pos)) return InteractionResult.FAIL;
+        int[] cell = cellLookedAt(panel, player);
+        PanelComponent c = cell == null ? null : panel.layout().at(cell[0], cell[1]);
+        if (c == null) {
+            if (cell != null && level.isClientSide) SidedHooks.openPanelGeometry(pos);
+        } else if (player.isShiftKeyDown()) {
+            if (!level.isClientSide && panel.isMachineEnabled()) cycleSize(panel, c, player);
+        } else if (level.isClientSide) {
+            SidedHooks.openPanelConfig(pos, c.id());
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
     @Override
@@ -193,6 +198,7 @@ public class BlockControlPanel extends BlockComputronics {
         if (player.isShiftKeyDown() || !(level.getBlockEntity(pos) instanceof TileControlPanel panel)) {
             return InteractionResult.PASS;
         }
+        if (!level.isClientSide && !panel.isMachineEnabled()) return InteractionResult.PASS;
         PanelComponent c = componentLookedAt(panel, player);
         if (c == null) return InteractionResult.PASS;
         boolean interactive = c.type.isButton() || c.type == PanelComponentType.SWITCH;
@@ -215,6 +221,7 @@ public class BlockControlPanel extends BlockComputronics {
 
     /** Screwdriver left-click: take one component off. Called once per click on the server. */
     public static boolean dismantle(Level level, BlockPos pos, Player player) {
+        if (!player.mayBuild() || !level.mayInteract(player, pos) || !player.canInteractWithBlock(pos, 1)) return false;
         if (!(level.getBlockEntity(pos) instanceof TileControlPanel panel)) return false;
         PanelComponent c = componentLookedAt(panel, player);
         if (c == null) return false;
@@ -226,7 +233,7 @@ public class BlockControlPanel extends BlockComputronics {
 
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (!state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof TileControlPanel panel) {
+        if (!level.isClientSide && !state.is(newState.getBlock()) && level.getBlockEntity(pos) instanceof TileControlPanel panel) {
             int incoming = panel.unplugIncoming();
             for (ItemStack drop : panel.dismountAll()) {
                 Containers.dropItemStack(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop);

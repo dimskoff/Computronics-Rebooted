@@ -19,7 +19,7 @@ public enum PanelComponentType {
     SWITCH(0xD0D0D0, 4, 4, true, () -> ModItems.TOGGLE_SWITCH.get()),
     /** Indicator lamp driven by the computer. */
     LAMP(0x20CC40, 4, 4, true, () -> ModItems.MINI_LAMP.get()),
-    /** Seven segment display, width = digit count, 2 cells tall. */
+    /** Seven-segment display, 2 by 3 cells per digit. */
     SEGMENT(0xFF3020, 8, 4, false, () -> ModItems.SEVEN_SEGMENT.get()),
     /** Free text label. */
     LABEL(0xFFFFFF, 8, 8, false, () -> ModItems.PANEL_TEXT.get());

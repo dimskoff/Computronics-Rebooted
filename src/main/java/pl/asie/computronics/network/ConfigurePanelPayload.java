@@ -10,6 +10,7 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import pl.asie.computronics.Computronics;
 import pl.asie.computronics.block.entity.TileControlPanel;
 import pl.asie.computronics.config.ComputronicsServerConfig;
+import pl.asie.computronics.item.ItemScrewdriver;
 import pl.asie.computronics.panel.PanelComponent;
 
 /**
@@ -47,9 +48,7 @@ public record ConfigurePanelPayload(BlockPos pos, int id, int color, String labe
     public static void handle(ConfigurePanelPayload p, IPayloadContext context) {
         context.enqueueWork(() -> {
             if (!(context.player() instanceof ServerPlayer player)) return;
-            if (!player.level().isLoaded(p.pos())) return;
-            if (player.distanceToSqr(p.pos().getCenter()) > 8 * 8) return;
-            if (!player.mayBuild()) return;
+            if (!ItemScrewdriver.canConfigure(player, p.pos())) return;
             if (!(player.level().getBlockEntity(p.pos()) instanceof TileControlPanel panel)) return;
             PanelComponent c = panel.layout().byId(p.id());
             if (c == null) return;
@@ -61,16 +60,10 @@ public record ConfigurePanelPayload(BlockPos pos, int id, int color, String labe
                 return;
             }
 
+            if (!panel.isMachineEnabled()) return;
             ComputronicsServerConfig cfg = ComputronicsServerConfig.SERVER;
             int color = cfg.panelAllowCustomColors.get() ? p.color() : c.color;
-            String label = p.label().replace("§", "");
-            int maxLen = Math.min(PanelComponent.MAX_LABEL, cfg.panelMaxCharactersPerLine.get() * cfg.panelMaxLines.get());
-            if (label.length() > maxLen) label = label.substring(0, maxLen);
-            String[] lines = label.split("\n", -1);
-            if (lines.length > cfg.panelMaxLines.get()) {
-                label = String.join("\n", java.util.Arrays.copyOf(lines, cfg.panelMaxLines.get()));
-            }
-            panel.configure(c, color, label, p.width(), p.height());
+            panel.configure(c, color, p.label(), p.width(), p.height());
         });
     }
 }

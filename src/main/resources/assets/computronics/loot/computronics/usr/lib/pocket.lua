@@ -1,18 +1,17 @@
 -- Computronics Rebooted: Pocket Terminal Client Library
 local component = require("component")
-local m = component.isAvailable("modem") and component.modem or nil
 
 local pocket = {
     PORT = 404,
-    WIDTH = 30,
-    HEIGHT = 10
+    WIDTH = 32,
+    HEIGHT = 12
 }
 
 function pocket.send(termId, cmd, ...)
+    local m = component.isAvailable("modem") and component.modem or nil
     if not m then return false, "no modem component available" end
     if not m.isWireless() then return false, "modem must be wireless" end
-    m.broadcast(pocket.PORT, "pt", termId or "all", cmd, ...)
-    return true
+    return m.broadcast(pocket.PORT, "pt", termId or "all", cmd, ...)
 end
 
 function pocket.clear(termId)

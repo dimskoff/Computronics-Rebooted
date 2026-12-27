@@ -67,6 +67,7 @@ public class ItemSignalWire extends Item {
         if (pending == null) {
             CompoundTag t = new CompoundTag();
             t.putLong("pos", pos.asLong());
+            t.putString("dimension", level.dimension().location().toString());
             t.putInt("port", ref.port());
             t.putBoolean("out", ref.output());
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.put(PENDING, t));
@@ -74,12 +75,17 @@ public class ItemSignalWire extends Item {
             return InteractionResult.CONSUME;
         }
 
+        if (!level.dimension().location().toString().equals(pending.getString("dimension"))) {
+            clearPending(stack);
+            player.displayClientMessage(Component.translatable("message.computronics.wire.cancelled"), true);
+            return InteractionResult.CONSUME;
+        }
         BlockPos firstPos = BlockPos.of(pending.getLong("pos"));
         ISignalNode.PortRef first = new ISignalNode.PortRef(pending.getInt("port"), pending.getBoolean("out"));
         Signals.Result r = Signals.connect(level, firstPos, first, pos, ref);
         switch (r) {
-            case OK -> {
-                stack.consume(1, player);
+            case OK, REUSED -> {
+                if (r == Signals.Result.OK) stack.consume(1, player);
                 if (!stack.isEmpty()) clearPending(stack);
                 level.playSound(null, pos, SoundEvents.TRIPWIRE_ATTACH, SoundSource.BLOCKS, 0.6f, 1.4f);
                 player.displayClientMessage(Component.translatable("message.computronics.wire.connected"), true);

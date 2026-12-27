@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 import pl.asie.computronics.block.entity.TileControlPanel;
+import pl.asie.computronics.config.ComputronicsClientConfig;
 import pl.asie.computronics.network.ConfigurePanelPayload;
 import pl.asie.computronics.panel.PanelComponent;
 import pl.asie.computronics.panel.PanelComponentType;
@@ -121,6 +122,11 @@ public class ControlPanelConfigScreen extends Screen {
         int[] fp = type.footprint(size);
         g.drawString(font, Component.translatable("gui.computronics.panel.size"), cx - 100, y - 11, 0xA0A0A0);
         g.drawCenteredString(font, fp[0] + "x" + fp[1], cx - 50, y + 6, 0xFFFFFF);
+    }
+
+    @Override
+    protected void renderBlurredBackground(float partialTick) {
+        if (ComputronicsClientConfig.CLIENT.enableScrewdriverGuiBlur.get()) super.renderBlurredBackground(partialTick);
     }
 
     @Override

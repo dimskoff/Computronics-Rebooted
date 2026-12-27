@@ -54,6 +54,7 @@ public class EnvironmentRackBoomBoard extends ComponentConnectableRackMountableE
     public void update() {
         super.update();
         if (fuse.tick()) {
+            markRackDirty();
             fuse.explode(ComputronicsConfig.SERVER.rackBoomExplosionPower.get().floatValue(),
                     ComputronicsConfig.SERVER.rackBoomAllowBlockDamage.get());
         }

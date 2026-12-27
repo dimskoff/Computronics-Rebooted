@@ -11,6 +11,7 @@ import pl.asie.computronics.panel.PanelComponent;
 import pl.asie.computronics.panel.PanelComponentType;
 import pl.asie.computronics.panel.PanelLayout;
 import pl.asie.computronics.panel.PanelOrientation;
+import pl.asie.computronics.panel.PanelUpdateLimit;
 
 public class ControlPanelLayoutTest {
 
@@ -76,6 +77,64 @@ public class ControlPanelLayoutTest {
         Assertions.assertEquals(PanelComponentType.SEGMENT, c.type);
         Assertions.assertEquals(3, c.digits());
         Assertions.assertEquals("42", c.value);
+    }
+
+    @Test
+    public void legacyDisplaysKeepTheirAddressesWhenExpansionWouldLoseParts() {
+        ListTag old = new ListTag();
+        CompoundTag display = new CompoundTag();
+        display.putInt("slot", 0);
+        display.putString("type", "SEVEN_SEGMENT");
+        display.putInt("sizeX", 3);
+        display.putInt("sizeY", 1);
+        display.putString("displayValue", "123");
+        old.add(display);
+        CompoundTag lamp = new CompoundTag();
+        lamp.putString("type", "LAMP");
+        lamp.putInt("slot", 3);
+        lamp.putBoolean("active", true);
+        old.add(lamp);
+        CompoundTag edge = display.copy();
+        edge.putInt("slot", 61);
+        old.add(edge);
+
+        PanelLayout layout = new PanelLayout();
+        layout.loadLegacy(old);
+        PanelLayout restored = new PanelLayout();
+        restored.load(layout.save());
+        Assertions.assertEquals(3, restored.snapshot().size());
+        Assertions.assertTrue(restored.byId(4).lit());
+        for (int id : new int[]{1, 62}) {
+            PanelComponent segment = restored.byId(id);
+            Assertions.assertEquals(3, segment.width);
+            Assertions.assertEquals(1, segment.height);
+            Assertions.assertEquals(3, segment.digits());
+            Assertions.assertEquals("123", segment.value);
+        }
+        Assertions.assertTrue(restored.remove(restored.byId(4)));
+        Assertions.assertTrue(restored.resize(restored.byId(1), 8, 3));
+        Assertions.assertEquals(4, restored.byId(1).digits());
+    }
+
+    @Test
+    public void softwareChangesShareARollingTwentyTickLimit() {
+        PanelUpdateLimit panel = new PanelUpdateLimit();
+        Assertions.assertTrue(panel.tryAcquire(19, 2));
+        Assertions.assertTrue(panel.tryAcquire(20, 2));
+        Assertions.assertFalse(panel.tryAcquire(20, 2));
+        Assertions.assertFalse(panel.tryAcquire(38, 2));
+        Assertions.assertTrue(panel.tryAcquire(39, 2));
+        Assertions.assertFalse(panel.tryAcquire(39, 2));
+        Assertions.assertTrue(panel.tryAcquire(40, 2));
+        Assertions.assertTrue(new PanelUpdateLimit().tryAcquire(40, 2));
+    }
+
+    @Test
+    public void labelLimitsApplyPerLineWithoutSplittingSurrogatePairs() {
+        Assertions.assertEquals("ABC\nDEF", PanelComponent.limitLabel("ABC789\r\nD§EF456\nignored", 2, 3));
+        Assertions.assertEquals("ab", PanelComponent.limitLabel("ab🚀", 1, 3));
+        Assertions.assertEquals("abc\n\ndef", PanelComponent.limitLabel("abc\n\ndef", 3, 3));
+        Assertions.assertEquals("x".repeat(64), PanelComponent.limitLabel("x".repeat(80), 1, 128));
     }
 
     @Test

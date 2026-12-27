@@ -42,7 +42,8 @@ public final class SpeechClientHandler {
             }
 
             LocalPlayer player = Minecraft.getInstance().player;
-            if (player == null || payload.volume() <= 0.0f) return;
+            if (player == null || payload.volume() <= 0.0f
+                    || pl.asie.computronics.config.ComputronicsClientConfig.CLIENT.speechBoxVolumeMultiplier.get() <= 0) return;
             double range = payload.range();
             if (player.distanceToSqr(Vec3.atCenterOf(payload.pos())) > range * range) return;
 

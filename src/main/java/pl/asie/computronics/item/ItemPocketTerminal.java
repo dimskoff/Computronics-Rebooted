@@ -76,10 +76,10 @@ public class ItemPocketTerminal extends Item implements Chargeable {
 
     @Override
     public double charge(ItemStack stack, double amount, boolean simulate) {
+        if (!Double.isFinite(amount)) return amount;
         double current = getCharge(stack);
-        double space = maxCharge() - current;
-        double toAdd = Math.min(amount, Math.max(0.0, space));
-        if (!simulate && toAdd > 0) {
+        double toAdd = Math.clamp(amount, -current, Math.max(0.0, maxCharge() - current));
+        if (!simulate && toAdd != 0) {
             setCharge(stack, current + toAdd);
         }
         return amount - toAdd;
@@ -99,12 +99,14 @@ public class ItemPocketTerminal extends Item implements Chargeable {
     public static double getCharge(ItemStack stack) {
         CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
         if (customData != null && customData.contains("energy")) {
-            return customData.copyTag().getDouble("energy");
+            double value = customData.copyTag().getDouble("energy");
+            return Double.isFinite(value) ? Math.clamp(value, 0, maxCharge()) : 0;
         }
         return 0.0;
     }
 
     public static void setCharge(ItemStack stack, double amount) {
+        if (!Double.isFinite(amount)) return;
         double max = maxCharge();
         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putDouble("energy", Math.max(0.0, Math.min(amount, max))));
     }
@@ -191,7 +193,10 @@ public class ItemPocketTerminal extends Item implements Chargeable {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        getOrCreateTerminalId(stack);
+        if (!level.isClientSide()) {
+            if (!ComputronicsConfig.SERVER.enableWirelessMonitor.get()) return InteractionResultHolder.fail(stack);
+            getOrCreateTerminalId(stack);
+        }
 
         ItemStack offhand = player.getOffhandItem();
         if (player.isShiftKeyDown() && hand == InteractionHand.MAIN_HAND && isEeprom(offhand)) {
@@ -250,9 +255,10 @@ public class ItemPocketTerminal extends Item implements Chargeable {
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
         if (level.isClientSide() || !(entity instanceof ServerPlayer player)) return;
-        if (!isActive(stack)) {
-            String id = getTerminalId(stack);
-            if (id != null) PocketTerminalManager.removeTerminal(id);
+        if (!isActive(stack)) return;
+        if (!ComputronicsConfig.SERVER.enableWirelessMonitor.get() || getCharge(stack) <= 0) {
+            setActive(stack, false);
+            PocketTerminalManager.removeTerminal(getTerminalId(stack));
             return;
         }
         String termId = getOrCreateTerminalId(stack);

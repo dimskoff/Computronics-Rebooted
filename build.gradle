@@ -69,7 +69,7 @@ neoForge {
 
         gameTestServer {
             type = "gameTestServer"
-            gameDirectory = project.file('run/gametest')
+            gameDirectory = project.file(providers.gradleProperty('ocRuntimeJar').isPresent() ? 'run/gametest-alt' : 'run/gametest-default')
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
     }
@@ -89,14 +89,20 @@ repositories {
     maven { url = 'https://maven.parchmentmc.org' }
 }
 
+// Keep compiling against the bundled API. CI and local compatibility runs may
+// select a newer OpenComputers JAR without replacing the checked-in dependency.
+def bundledOC = file('libs/opencomputers-1.9.4-5.jar')
+def runtimeOC = file(providers.gradleProperty('ocRuntimeJar').getOrElse(bundledOC.path))
+if (!runtimeOC.isFile()) throw new GradleException("Missing OpenComputers JAR: ${runtimeOC}")
+
 dependencies {
     compileOnly "org.jspecify:jspecify:1.0.0"
     implementation "com.typesafe:config:1.4.3"
 
-    compileOnly files('libs/opencomputers-1.9.4-5.jar')
+    compileOnly files(bundledOC)
     // Loads OpenComputers in runClient/runServer (do NOT also copy it into run/mods).
-    localRuntime files('libs/opencomputers-1.9.4-5.jar')
-    testImplementation files('libs/opencomputers-1.9.4-5.jar')
+    localRuntime files(runtimeOC)
+    testCompileOnly files(bundledOC)
 
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

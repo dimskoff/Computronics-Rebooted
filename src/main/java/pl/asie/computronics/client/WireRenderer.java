@@ -34,7 +34,7 @@ public final class WireRenderer {
         VertexConsumer vc = buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
         for (SignalLink l : node.links()) {
             ISignalNode target = Signals.node(level, l.target());
-            if (target == null || !target.hasPort(l.inPort(), false)) continue;
+            if (target == null || !target.hasPort(l.inPort(), false) || !Signals.matchesSource(target, l, origin)) continue;
             Vec3 a = node.portPosition(l.outPort(), true).subtract(origin.getX(), origin.getY(), origin.getZ());
             Vec3 b = target.portPosition(l.inPort(), false).subtract(origin.getX(), origin.getY(), origin.getZ());
             boolean on = node.getOutput(l.outPort()) > 0;
@@ -46,7 +46,7 @@ public final class WireRenderer {
     public static AABB bounds(BlockPos origin, ISignalNode node) {
         AABB box = new AABB(origin);
         for (SignalLink l : node.links()) box = box.minmax(new AABB(l.target()));
-        return box.inflate(0.5);
+        return box.inflate(0.6 + RADIUS + 0.02); // max sag, cable thickness and socket offset
     }
 
     private static void drawCable(PoseStack pose, VertexConsumer vc, Vec3 a, Vec3 b, int color, int light) {

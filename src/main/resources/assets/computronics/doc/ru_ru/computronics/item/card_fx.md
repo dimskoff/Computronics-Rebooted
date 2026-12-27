@@ -1,15 +1,10 @@
-# Карта эффектов и частиц (Particle FX Card)
+# Карта частиц
 
-Карта расширения, позволяющая компьютеру испускать разнообразные визуальные эффекты и современные частицы.
+Вызов `particle.spawn(name, x, y, z[, speed])` создаёт частицу со случайным направлением движения. Для задания вектора скорости используйте `particle.spawn(name, x, y, z, vx, vy, vz)`.
 
-## Имя компонента
-`particle_fx`
+Координаты отсчитываются от устройства, дальность до 16 блоков. Поддерживаются простые типы частиц без дополнительных параметров. Каждая составляющая скорости ограничена диапазоном от −5 до 5.
 
-## Методы
-
-* `spawn(type: string, [count: number], [offsetX: number, offsetY: number, offsetZ: number], [speed: number]): boolean`
-  Испускает частицы указанного типа вокруг хоста.
-* `getTypes(): table`
-  Возвращает список поддерживаемых типов: `flame`, `smoke`, `portal`, `enchant`, `heart`, `crit`, `electric_spark`, `sculk_charge`, `sonic_boom`, `cherry_leaves`, `glow`, `soul_fire_flame`, `witch`, `note`.
-* `getParticleLimit(): number`
-  Возвращает максимум частиц за один вызов (100).
+```lua
+local fx = require("component").particle
+print(fx.spawn("minecraft:flame", 0, 1, 0, 0, 0.05, 0))
+```

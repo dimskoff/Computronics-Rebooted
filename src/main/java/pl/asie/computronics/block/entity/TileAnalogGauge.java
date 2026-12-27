@@ -74,8 +74,7 @@ public class TileAnalogGauge extends TileEntityComputronics {
     @Callback(doc = "function(text:string):string -- Sets the custom dial gauge label (max 32 chars).")
     public Object[] setLabel(Context context, Arguments args) {
         String text = args.checkString(0);
-        if (text.length() > MAX_LABEL_LENGTH) text = text.substring(0, MAX_LABEL_LENGTH);
-        this.label = text;
+        this.label = limitLabel(text);
         sync();
         return result(this.label);
     }
@@ -92,6 +91,11 @@ public class TileAnalogGauge extends TileEntityComputronics {
         return result(this.color);
     }
 
+    private static String limitLabel(String label) {
+        return label.codePointCount(0, label.length()) <= MAX_LABEL_LENGTH ? label
+                : label.substring(0, label.offsetByCodePoints(0, MAX_LABEL_LENGTH));
+    }
+
     private void writeSyncData(CompoundTag tag) {
         tag.putDouble("value", value);
         tag.putString("label", label);
@@ -99,9 +103,10 @@ public class TileAnalogGauge extends TileEntityComputronics {
     }
 
     private void readSyncData(CompoundTag tag) {
-        this.value = Math.max(0.0, Math.min(tag.getDouble("value"), 1.0));
-        this.label = tag.getString("label");
-        this.color = tag.contains("color") ? tag.getInt("color") : 0xFFFFFF;
+        double stored = tag.getDouble("value");
+        this.value = Double.isFinite(stored) ? Math.clamp(stored, 0.0, 1.0) : 0.0;
+        this.label = limitLabel(tag.getString("label"));
+        this.color = tag.contains("color") ? tag.getInt("color") & 0xFFFFFF : 0xFFFFFF;
     }
 
     @Override

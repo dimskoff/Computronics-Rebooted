@@ -59,7 +59,7 @@ public class TileInductiveCharger extends TileEntityComputronics {
         }
         double space = target.globalBufferSize() - target.globalBuffer();
         double toTransfer = Math.min(Math.min(chargeRate, own.globalBuffer()), space);
-        if (toTransfer <= 0 || !own.tryChangeBuffer(-toTransfer)) {
+        if (!Double.isFinite(toTransfer) || toTransfer <= 0 || !own.tryChangeBuffer(-toTransfer)) {
             return;
         }
         double leftover = target.changeBuffer(toTransfer);
@@ -74,10 +74,10 @@ public class TileInductiveCharger extends TileEntityComputronics {
             return;
         }
         double toTransfer = Math.min(chargeRate, own.globalBuffer());
-        if (toTransfer <= 0) return;
+        if (!Double.isFinite(toTransfer) || toTransfer <= 0) return;
         double wouldRemain = chargeable.charge(stack, toTransfer, true);
         double accepted = toTransfer - Math.max(0.0, wouldRemain);
-        if (accepted <= 0 || !own.tryChangeBuffer(-accepted)) {
+        if (!Double.isFinite(accepted) || accepted <= 0 || !own.tryChangeBuffer(-accepted)) {
             return;
         }
         double leftover = chargeable.charge(stack, accepted, false);
@@ -151,7 +151,9 @@ public class TileInductiveCharger extends TileEntityComputronics {
 
     @Callback(doc = "function(rate:number):number -- Sets the charge rate per tick.")
     public Object[] setChargeRate(Context context, Arguments args) {
-        this.chargeRate = Math.max(1.0, Math.min(args.checkDouble(0), 1000.0));
+        double rate = args.checkDouble(0);
+        if (!Double.isFinite(rate)) return result(null, "finite rate expected");
+        this.chargeRate = Math.clamp(rate, 1.0, 1000.0);
         setChanged();
         return result(chargeRate);
     }
@@ -167,6 +169,7 @@ public class TileInductiveCharger extends TileEntityComputronics {
     public void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         this.enabled = !tag.contains("enabled") || tag.getBoolean("enabled");
-        this.chargeRate = tag.contains("chargeRate") ? tag.getDouble("chargeRate") : 100.0;
+        double rate = tag.contains("chargeRate") ? tag.getDouble("chargeRate") : 100.0;
+        this.chargeRate = Double.isFinite(rate) ? Math.clamp(rate, 1.0, 1000.0) : 100.0;
     }
 }

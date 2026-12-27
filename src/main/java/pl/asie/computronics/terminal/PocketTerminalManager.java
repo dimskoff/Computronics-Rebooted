@@ -5,23 +5,25 @@ import li.cil.oc.api.network.Packet;
 import li.cil.oc.api.network.WirelessEndpoint;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
-import pl.asie.computronics.item.ItemPocketTerminal;
-
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import pl.asie.computronics.Computronics;
+import pl.asie.computronics.item.ItemPocketTerminal;
 
 import java.lang.ref.WeakReference;
-import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class PocketTerminalManager {
@@ -46,26 +48,36 @@ public class PocketTerminalManager {
         int now = player.getServer() != null ? player.getServer().getTickCount() : 0;
 
         TerminalEndpoint endpoint = ENDPOINTS.get(terminalId);
+        // OC indexes endpoints per dimension. updateWirelessNetwork only moves an
+        // existing entry in that tree, it cannot transfer it to a new one.
+        if (endpoint != null && (endpoint.playerRef.get() != player || !endpoint.dimension.equals(player.level().dimension()))) {
+            removeTerminal(terminalId);
+            endpoint = null;
+        }
         if (endpoint == null) {
             endpoint = new TerminalEndpoint(player, terminalId, stack);
             endpoint.lastSeenTick = now;
             endpoint.lastNetworkUpdateTick = now;
-            ENDPOINTS.put(terminalId, endpoint);
             try {
                 Network.joinWirelessNetwork(endpoint);
-            } catch (Throwable ignored) {}
+                ENDPOINTS.put(terminalId, endpoint);
+            } catch (RuntimeException e) {
+                Computronics.LOGGER.warn("Could not join the OC wireless network", e);
+            }
         } else {
-            boolean changedPlayer = endpoint.playerRef.get() != player;
             endpoint.updateState(player, stack);
             endpoint.lastSeenTick = now;
-            // Only re-index in the wireless network when moved more than a block or every 20 ticks.
-            boolean moved = endpoint.lastNetworkPos.distToCenterSqr(player.position()) > 1.0 || changedPlayer;
+            // Only re-index in the wireless network when moved to another block or every 20 ticks.
+            boolean moved = !endpoint.lastNetworkPos.equals(player.blockPosition());
             if (moved || now - endpoint.lastNetworkUpdateTick >= 20) {
                 endpoint.lastNetworkPos = player.blockPosition();
                 endpoint.lastNetworkUpdateTick = now;
                 try {
                     Network.updateWirelessNetwork(endpoint);
-                } catch (Throwable ignored) {}
+                } catch (RuntimeException e) {
+                    Computronics.LOGGER.warn("Could not move terminal in the OC wireless network", e);
+                    removeTerminal(terminalId);
+                }
             }
         }
     }
@@ -88,7 +100,7 @@ public class PocketTerminalManager {
     private static void sweepStale(int now) {
         ENDPOINTS.values().removeIf(ep -> {
             ServerPlayer p = ep.playerRef.get();
-            if (p == null || p.isRemoved() || now - ep.lastSeenTick > 40) {
+            if (p == null || p.isRemoved() || p.level() != ep.registeredLevel || now - ep.lastSeenTick > 40) {
                 leave(ep);
                 return true;
             }
@@ -98,22 +110,22 @@ public class PocketTerminalManager {
 
     private static void leave(TerminalEndpoint ep) {
         try {
-            Network.leaveWirelessNetwork(ep);
-        } catch (Throwable ignored) {}
+            Network.leaveWirelessNetwork(ep, ep.dimension);
+        } catch (RuntimeException e) {
+            Computronics.LOGGER.warn("Could not leave the OC wireless network", e);
+        }
     }
 
     public static void removeTerminal(String terminalId) {
         if (terminalId == null || terminalId.isEmpty()) return;
         TerminalEndpoint endpoint = ENDPOINTS.remove(terminalId);
-        if (endpoint != null) {
-            try {
-                Network.leaveWirelessNetwork(endpoint);
-            } catch (Throwable ignored) {}
-        }
+        if (endpoint != null) leave(endpoint);
     }
 
     public static class TerminalEndpoint implements WirelessEndpoint {
-        private WeakReference<ServerPlayer> playerRef;
+        private final WeakReference<ServerPlayer> playerRef;
+        private final Level registeredLevel;
+        private final ResourceKey<Level> dimension;
         private final UUID playerId;
         private int lastSeenTick;
         private int lastNetworkUpdateTick;
@@ -128,12 +140,13 @@ public class PocketTerminalManager {
             this.stackRef = new WeakReference<>(stack);
             this.lastPos = player.blockPosition();
             this.playerId = player.getUUID();
+            this.registeredLevel = player.level();
+            this.dimension = registeredLevel.dimension();
             this.lastNetworkPos = lastPos;
         }
 
-        public void updateState(ServerPlayer player, ItemStack stack) {
-            this.playerRef = new WeakReference<>(player);
-            this.stackRef = new WeakReference<>(stack);
+        private void updateState(ServerPlayer player, ItemStack stack) {
+            if (stackRef.get() != stack) this.stackRef = new WeakReference<>(stack);
             this.lastPos = player.blockPosition();
         }
 
@@ -157,15 +170,16 @@ public class PocketTerminalManager {
 
         @Override
         public Level getWirelessLevel() {
-            ServerPlayer p = playerRef.get();
-            return p != null ? p.level() : null;
+            return registeredLevel;
         }
 
         @Override
         public void receivePacket(Packet packet, WirelessEndpoint sender) {
             ItemStack stack = stackRef.get();
             ServerPlayer player = playerRef.get();
-            if (player == null || stack == null || !ItemPocketTerminal.isActive(stack)) return;
+            if (player == null || player.isRemoved() || !dimension.equals(player.level().dimension())
+                    || stack == null || stack.isEmpty() || !ItemPocketTerminal.isActive(stack)
+                    || !terminalId.equals(ItemPocketTerminal.getTerminalId(stack))) return;
 
             // Strict wireless port check!
             int listenPort = ItemPocketTerminal.getListeningPort(stack);
@@ -176,16 +190,16 @@ public class PocketTerminalManager {
             Object[] data = packet.data();
             if (data == null || data.length < 2) return;
 
-            int argOffset = 0;
-            String target = "all";
+            int argOffset;
+            String target;
 
-            String first = String.valueOf(data[0]).toLowerCase(Locale.ROOT);
+            String first = asText(data[0]).toLowerCase(Locale.ROOT);
             if ("pt".equals(first) || "pocket".equals(first) || "vram".equals(first) || "pager".equals(first)) {
                 if (data.length < 3) return;
-                target = String.valueOf(data[1]);
+                target = asText(data[1]);
                 argOffset = 2;
             } else {
-                target = String.valueOf(data[0]);
+                target = asText(data[0]);
                 argOffset = 1;
             }
 
@@ -195,7 +209,7 @@ public class PocketTerminalManager {
 
             if (!matches) return;
 
-            String cmd = String.valueOf(data[argOffset]).toLowerCase(Locale.ROOT);
+            String cmd = asText(data[argOffset]).toLowerCase(Locale.ROOT);
 
             switch (cmd) {
                 case "clear" -> {
@@ -210,7 +224,7 @@ public class PocketTerminalManager {
                     if (data.length >= argOffset + 4) {
                         int x = parseNumber(data[argOffset + 1], 1);
                         int y = parseNumber(data[argOffset + 2], 1);
-                        String text = String.valueOf(data[argOffset + 3]);
+                        String text = asText(data[argOffset + 3]);
                         int fg = data.length >= argOffset + 5 ? parseNumber(data[argOffset + 4], -1) : -1;
                         setLineText(stack, x, y, text, fg);
                     }
@@ -221,23 +235,19 @@ public class PocketTerminalManager {
                         int y = parseNumber(data[argOffset + 2], 1);
                         int w = parseNumber(data[argOffset + 3], 1);
                         int h = parseNumber(data[argOffset + 4], 1);
-                        String ch = String.valueOf(data[argOffset + 5]);
-                        if (ch.isEmpty()) ch = " ";
-                        char fillChar = ch.charAt(0);
+                        String ch = asText(data[argOffset + 5]);
                         int fg = data.length >= argOffset + 7 ? parseNumber(data[argOffset + 6], -1) : -1;
-
-                        for (int row = y; row < y + h && row <= ItemPocketTerminal.SCREEN_HEIGHT; row++) {
-                            StringBuilder sb = new StringBuilder();
-                            for (int col = 0; col < w && (x + col) <= ItemPocketTerminal.SCREEN_WIDTH; col++) {
-                                sb.append(fillChar);
-                            }
-                            setLineText(stack, x, row, sb.toString(), fg);
-                        }
+                        int left = Math.max(1, x), top = Math.max(1, y);
+                        long right = Math.min((long) x + w, ItemPocketTerminal.SCREEN_WIDTH + 1);
+                        long bottom = Math.min((long) y + h, ItemPocketTerminal.SCREEN_HEIGHT + 1);
+                        if (left >= right || top >= bottom) return;
+                        String line = (ch.isEmpty() ? " " : limit(ch, 1)).repeat((int) right - left);
+                        for (int row = top; row < bottom; row++) setLineText(stack, left, row, line, fg);
                     }
                 }
                 case "print" -> {
                     if (data.length >= argOffset + 2) {
-                        String text = String.valueOf(data[argOffset + 1]);
+                        String text = asText(data[argOffset + 1]);
                         int fg = data.length >= argOffset + 3 ? parseNumber(data[argOffset + 2], -1) : -1;
                         scrollPrint(stack, text, fg);
                     }
@@ -260,9 +270,9 @@ public class PocketTerminalManager {
                 }
                 case "title" -> {
                     if (data.length >= argOffset + 2) {
-                        String title = String.valueOf(data[argOffset + 1]);
+                        String title = asText(data[argOffset + 1]);
                         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
-                            tag.putString("title", title);
+                            tag.putString("title", limit(title, ItemPocketTerminal.SCREEN_WIDTH));
                         });
                     }
                 }
@@ -277,41 +287,39 @@ public class PocketTerminalManager {
             }
         }
 
+        private static String asText(Object value) {
+            return value instanceof byte[] bytes ? new String(bytes, StandardCharsets.UTF_8) : String.valueOf(value);
+        }
+
         private static int parseNumber(Object obj, int fallback) {
-            if (obj instanceof Number n) return n.intValue();
-            try {
-                return (int) Double.parseDouble(String.valueOf(obj));
-            } catch (Exception e) {
-                return fallback;
-            }
+            return (int) parseDouble(obj, fallback);
         }
 
         private static double parseDouble(Object obj, double fallback) {
-            if (obj instanceof Number n) return n.doubleValue();
             try {
-                return Double.parseDouble(String.valueOf(obj));
-            } catch (Exception e) {
+                double d = obj instanceof Number n ? n.doubleValue() : Double.parseDouble(asText(obj));
+                return Double.isFinite(d) ? d : fallback;
+            } catch (NumberFormatException e) {
                 return fallback;
             }
         }
 
+        private static String limit(String text, int width) {
+            return text.codePointCount(0, text.length()) > width ? text.substring(0, text.offsetByCodePoints(0, width)) : text;
+        }
+
         private static void setLineText(ItemStack stack, int x, int y, String text, int fgColor) {
-            if (y < 1 || y > ItemPocketTerminal.SCREEN_HEIGHT) return;
+            int width = ItemPocketTerminal.SCREEN_WIDTH;
+            if (y < 1 || y > ItemPocketTerminal.SCREEN_HEIGHT || x > width) return;
             int rowIndex = y - 1;
-
+            int start = Math.max(x, 1) - 1;
+            int[] visible = text.codePoints().skip(Math.max(0L, 1L - x)).limit(width - start).toArray();
+            if (visible.length == 0) return;
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
-                String existing = tag.contains("line_" + rowIndex) ? tag.getString("line_" + rowIndex) : "";
-                StringBuilder sb = new StringBuilder(existing);
-                while (sb.length() < ItemPocketTerminal.SCREEN_WIDTH) {
-                    sb.append(' ');
-                }
-
-                int start = Math.max(0, x - 1);
-                for (int i = 0; i < text.length() && (start + i) < ItemPocketTerminal.SCREEN_WIDTH; i++) {
-                    sb.setCharAt(start + i, text.charAt(i));
-                }
-
-                tag.putString("line_" + rowIndex, sb.toString());
+                String existing = tag.getString("line_" + rowIndex);
+                int[] cells = (existing + " ".repeat(width)).codePoints().limit(width).toArray();
+                System.arraycopy(visible, 0, cells, start, visible.length);
+                tag.putString("line_" + rowIndex, new String(cells, 0, width));
                 if (fgColor >= 0) {
                     tag.putInt("fg_line_" + rowIndex, fgColor);
                 }
@@ -329,13 +337,10 @@ public class PocketTerminalManager {
                         tag.remove("fg_line_" + i);
                     }
                 }
-                String lineText = text.length() > ItemPocketTerminal.SCREEN_WIDTH
-                        ? text.substring(0, ItemPocketTerminal.SCREEN_WIDTH)
-                        : text;
-                tag.putString("line_" + (ItemPocketTerminal.SCREEN_HEIGHT - 1), lineText);
-                if (fgColor >= 0) {
-                    tag.putInt("fg_line_" + (ItemPocketTerminal.SCREEN_HEIGHT - 1), fgColor);
-                }
+                int last = ItemPocketTerminal.SCREEN_HEIGHT - 1;
+                tag.putString("line_" + last, limit(text, ItemPocketTerminal.SCREEN_WIDTH));
+                if (fgColor >= 0) tag.putInt("fg_line_" + last, fgColor);
+                else tag.remove("fg_line_" + last);
             });
         }
     }

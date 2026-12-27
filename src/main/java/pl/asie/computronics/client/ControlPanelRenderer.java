@@ -6,6 +6,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -13,10 +14,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import pl.asie.computronics.Computronics;
 import pl.asie.computronics.block.entity.TileControlPanel;
+import pl.asie.computronics.config.ComputronicsClientConfig;
 import pl.asie.computronics.panel.PanelComponent;
+import pl.asie.computronics.panel.PanelComponentType;
 import pl.asie.computronics.panel.PanelOrientation;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Draws the panel plate and its components in "panel space" (u right, v down, w towards the viewer,
@@ -31,6 +35,7 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
     private static final float C = PanelOrientation.CELL;
     private static final float M = PanelOrientation.MARGIN;
     private static final float T = PanelOrientation.THICKNESS;
+    private static final float PAD = C * 0.08f;
     private static final int PORT_OUT = 0xE03030, PORT_IN = 0x30D040;
 
     // segment bits: a b c d e f g (bit 0 = a)
@@ -41,9 +46,11 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
     };
 
     private final Font font;
+    private final BlockEntityRenderDispatcher dispatcher;
 
     public ControlPanelRenderer(BlockEntityRendererProvider.Context context) {
         this.font = context.getFont();
+        this.dispatcher = context.getBlockEntityRenderDispatcher();
     }
 
     private static ResourceLocation tex(String path) {
@@ -67,15 +74,21 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
             float x0 = M + c.x * C, y0 = M + c.y * C;
             float x1 = x0 + c.width * C, y1 = y0 + c.height * C;
             renderPort(pose, vc, c, x0, y0, x1, y1, panel.isWired(c.id()), light);
-            float pad = C * 0.08f;
-            x0 += pad; y0 += pad; x1 -= pad; y1 -= pad;
+            x0 += PAD; y0 += PAD; x1 -= PAD; y1 -= PAD;
             switch (c.type) {
-                case BUTTON -> renderButton(pose, vc, buffers, c, time, x0, y0, x1, y1, light, false);
-                case HOLD_BUTTON -> renderButton(pose, vc, buffers, c, time, x0, y0, x1, y1, light, true);
+                case BUTTON, HOLD_BUTTON -> renderButton(pose, vc, c, time, x0, y0, x1, y1, light);
                 case SWITCH -> renderSwitch(pose, vc, c, x0, y0, x1, y1, light);
-                case LAMP -> renderLamp(pose, vc, buffers, c, x0, y0, x1, y1, light);
+                case LAMP -> renderLamp(pose, vc, c, x0, y0, x1, y1, light);
                 case SEGMENT -> renderSegment(pose, vc, c, panel.isWired(c.id()), x0, y0, x1, y1);
-                case LABEL -> drawText(pose, buffers, c.label, c.color, x0, y0, x1, y1, 0.002f, light);
+                case LABEL -> { }
+            }
+        }
+        // Font rendering can end the shared geometry batch. Finish using vc before drawing any text.
+        ComputronicsClientConfig config = ComputronicsClientConfig.CLIENT;
+        if (config.renderControlPanelWorldText.get() && dispatcher.camera != null
+                && dispatcher.camera.getPosition().closerThan(panel.getBlockPos().getCenter(), config.controlPanelTextRenderDistance.get())) {
+            for (PanelComponent c : components) {
+                if (!c.label.isEmpty()) renderLabel(pose, buffers, c, time, light);
             }
         }
         pose.popPose();
@@ -139,19 +152,60 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
 
     // ------------------------------------------------------------------ components
 
-    private void renderButton(PoseStack pose, VertexConsumer vc, MultiBufferSource buffers, PanelComponent c, long time,
-                              float x0, float y0, float x1, float y1, int light, boolean hold) {
+    private static float buttonHeight(PanelComponent c, long time) {
+        return (time < c.pressedUntil ? 0.6f : c.type == PanelComponentType.HOLD_BUTTON ? 1.8f : 1.4f) * PX;
+    }
+
+    private static float inset(PanelComponent c, float width, float height) {
+        float fraction = switch (c.type) {
+            case BUTTON -> 0.12f;
+            case HOLD_BUTTON -> 0.18f;
+            case LAMP -> 0.1f;
+            default -> 0;
+        };
+        return Math.min(width, height) * fraction;
+    }
+
+    private void renderLabel(PoseStack pose, MultiBufferSource buffers, PanelComponent c, long time, int light) {
+        float x0 = M + c.x * C + PAD, y0 = M + c.y * C + PAD;
+        float x1 = M + (c.x + c.width) * C - PAD, y1 = M + (c.y + c.height) * C - PAD;
+        float in = inset(c, x1 - x0, y1 - y0);
+        float height = 0;
+        int color = c.color;
+        switch (c.type) {
+            case BUTTON, HOLD_BUTTON -> {
+                height = buttonHeight(c, time);
+                color = contrast(c.color);
+            }
+            case LAMP -> {
+                height = 0.9f * PX;
+                color = contrast(c.lit() ? c.color : shade(c.color, 0.22f));
+                if (c.lit()) light = LightTexture.FULL_BRIGHT;
+            }
+            case SWITCH -> {
+                y0 = y1 - (y1 - y0) * 0.15f;
+                height = 0.4f * PX;
+                color = 0xFFFFFF;
+            }
+            case LABEL -> { }
+            case SEGMENT -> { return; }
+        }
+        drawText(pose, buffers, c.label, color, x0 + in, y0 + in, x1 - in, y1 - in, height + 0.002f, light);
+    }
+
+    private void renderButton(PoseStack pose, VertexConsumer vc, PanelComponent c, long time,
+                              float x0, float y0, float x1, float y1, int light) {
+        boolean hold = c.type == PanelComponentType.HOLD_BUTTON;
         boolean pressed = time < c.pressedUntil;
         box(pose, vc, x0, y0, x1, y1, 0, 0.4f * PX, hold ? 0xD8B020 : 0x202428, light);     // bezel (yellow = hold)
-        float in = Math.min(x1 - x0, y1 - y0) * (hold ? 0.18f : 0.12f);
-        float h = pressed ? 0.6f * PX : (hold ? 1.8f : 1.4f) * PX;
+        float in = inset(c, x1 - x0, y1 - y0);
+        float h = buttonHeight(c, time);
         int col = pressed ? shade(c.color, 0.7f) : c.color;
         box(pose, vc, x0 + in, y0 + in, x1 - in, y1 - in, 0.4f * PX, h, col, light);
         if (hold) {
             float r = in * 0.6f;   // mushroom cap rim
             box(pose, vc, x0 + r, y0 + r, x1 - r, y1 - r, h - 0.3f * PX, h, shade(col, 0.85f), light);
         }
-        drawText(pose, buffers, c.label, contrast(c.color), x0 + in, y0 + in, x1 - in, y1 - in, h + 0.002f, light);
     }
 
     private void renderSwitch(PoseStack pose, VertexConsumer vc, PanelComponent c, float x0, float y0, float x1, float y1, int light) {
@@ -166,15 +220,14 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
                 c.state ? LightTexture.FULL_BRIGHT : light);
     }
 
-    private void renderLamp(PoseStack pose, VertexConsumer vc, MultiBufferSource buffers, PanelComponent c,
+    private void renderLamp(PoseStack pose, VertexConsumer vc, PanelComponent c,
                             float x0, float y0, float x1, float y1, int light) {
         box(pose, vc, x0, y0, x1, y1, 0, 0.4f * PX, 0x303438, light);
-        float in = Math.min(x1 - x0, y1 - y0) * 0.1f;
+        float in = inset(c, x1 - x0, y1 - y0);
         boolean lit = c.lit();
         int col = lit ? c.color : shade(c.color, 0.22f);
         int l = lit ? LightTexture.FULL_BRIGHT : light;
         box(pose, vc, x0 + in, y0 + in, x1 - in, y1 - in, 0.4f * PX, 0.9f * PX, col, l);
-        drawText(pose, buffers, c.label, contrast(col), x0 + in, y0 + in, x1 - in, y1 - in, 0.9f * PX + 0.002f, l);
     }
 
     private void renderSegment(PoseStack pose, VertexConsumer vc, PanelComponent c, boolean wired, float x0, float y0, float x1, float y1) {
@@ -183,7 +236,7 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
         int n = c.digits();
         int[] bits = new int[n];
         boolean[] dots = new boolean[n];
-        String v = c.shownValue(wired).toUpperCase();
+        String v = c.shownValue(wired).toUpperCase(Locale.ROOT);
         int d = n - 1;
         for (int i = v.length() - 1; i >= 0 && d >= 0; i--) {
             char ch = v.charAt(i);
@@ -290,6 +343,6 @@ public class ControlPanelRenderer implements BlockEntityRenderer<TileControlPane
 
     @Override
     public int getViewDistance() {
-        return 96;
+        return Math.max(96, ComputronicsClientConfig.CLIENT.controlPanelTextRenderDistance.get());
     }
 }
